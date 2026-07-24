@@ -1,7 +1,7 @@
 import chalk from "chalk";
 import { select, input, password, confirm } from "@inquirer/prompts";
 import { loadConfig, saveConfig } from "@/lib/config-store.js";
-import { AI_PROVIDERS, testAiConnection } from "@/lib/ai.js";
+import { AI_PROVIDERS, testAiConnection, normalizeEndpoint } from "@/lib/ai.js";
 import { startSpinner, succeed, fail } from "@/lib/spinner.js";
 import * as out from "@/lib/output.js";
 import { t } from "@/lib/i18n.js";
@@ -89,7 +89,7 @@ export async function runAiConfig(): Promise<void> {
     return;
   }
 
-  config.ai = { provider, model, endpoint, apiKey };
+  config.ai = { provider, model, endpoint: normalizeEndpoint(endpoint), apiKey };
   saveConfig(config);
 
   out.blank();

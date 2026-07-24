@@ -10,7 +10,7 @@ vi.mock("../src/lib/config-store.js", () => ({
   loadConfig: () => mockLoadConfig(),
 }));
 
-const { getAiConfig, callAiApi, testAiConnection, AI_PROVIDERS } = await import("../src/lib/ai.js");
+const { getAiConfig, callAiApi, testAiConnection, AI_PROVIDERS, normalizeEndpoint } = await import("../src/lib/ai.js");
 
 // ── getAiConfig ──
 
@@ -172,7 +172,7 @@ describe("callAiApi", () => {
     };
     vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse as any);
 
-    await expect(callAiApi(endpoint, apiKey, model, "test")).rejects.toThrow("API 401: Unauthorized");
+    await expect(callAiApi(endpoint, apiKey, model, "test")).rejects.toThrow("API 401: Authentication failed");
   });
 
   it("throws on empty response", async () => {
@@ -219,5 +219,39 @@ describe("testAiConnection", () => {
     const result = await testAiConnection("https://api.test.com", "sk", "model");
     expect(result.success).toBe(false);
     expect(result.message).toContain("Network error");
+  });
+});
+
+// ── normalizeEndpoint ──
+
+describe("normalizeEndpoint", () => {
+  it("passes through full URL unchanged", () => {
+    expect(normalizeEndpoint("https://api.openai.com/v1/chat/completions"))
+      .toBe("https://api.openai.com/v1/chat/completions");
+  });
+
+  it("appends /chat/completions to /v1", () => {
+    expect(normalizeEndpoint("https://api.openai.com/v1"))
+      .toBe("https://api.openai.com/v1/chat/completions");
+  });
+
+  it("appends /v1/chat/completions to base URL", () => {
+    expect(normalizeEndpoint("https://api.openai.com"))
+      .toBe("https://api.openai.com/v1/chat/completions");
+  });
+
+  it("handles trailing slash", () => {
+    expect(normalizeEndpoint("https://api.openai.com/"))
+      .toBe("https://api.openai.com/v1/chat/completions");
+  });
+
+  it("handles /v1/ with trailing slash", () => {
+    expect(normalizeEndpoint("https://api.openai.com/v1/"))
+      .toBe("https://api.openai.com/v1/chat/completions");
+  });
+
+  it("trims whitespace", () => {
+    expect(normalizeEndpoint("  https://api.openai.com/v1  "))
+      .toBe("https://api.openai.com/v1/chat/completions");
   });
 });

@@ -56,6 +56,22 @@ export function getAiConfig(): AiConfig | null {
   return null;
 }
 
+// ── Endpoint validation ──
+
+export function normalizeEndpoint(endpoint: string): string {
+  let url = endpoint.trim().replace(/\/+$/, "");
+  if (!url.endsWith("/chat/completions")) {
+    if (url.endsWith("/v1")) {
+      url += "/chat/completions";
+    } else if (url.endsWith("/v1/")) {
+      url += "chat/completions";
+    } else {
+      url += "/v1/chat/completions";
+    }
+  }
+  return url;
+}
+
 // ── API call ──
 
 export async function callAiApi(
@@ -64,25 +80,43 @@ export async function callAiApi(
   model: string,
   prompt: string
 ): Promise<string> {
+  const url = normalizeEndpoint(endpoint);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
   if (apiKey) {
     headers["Authorization"] = `Bearer ${apiKey}`;
   }
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-      max_tokens: 1500,
-    }),
-  });
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.3,
+        max_tokens: 1500,
+      }),
+    });
+  } catch (err: any) {
+    throw new Error(`Network error: ${err.message}`);
+  }
 
   if (!res.ok) {
     const body = await res.text();
+    if (res.status === 405) {
+      throw new Error(
+        `API ${res.status}: Method Not Allowed — the endpoint URL may be incorrect.\n` +
+        `  Expected: .../v1/chat/completions\n` +
+        `  Got: ${url}\n` +
+        `  Tip: check your AI provider endpoint in 'gx config ai'`
+      );
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`API ${res.status}: Authentication failed — check your API key.`);
+    }
     throw new Error(`API ${res.status}: ${body.slice(0, 200)}`);
   }
 
