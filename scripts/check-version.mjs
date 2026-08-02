@@ -15,7 +15,7 @@ function git(args) {
   }).trim();
 }
 
-const refTag = process.env.RELEASE_TAG || (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : "");
+const refTag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : "";
 let tags = refTag ? [refTag] : [];
 
 if (tags.length === 0) {
