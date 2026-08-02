@@ -15,13 +15,13 @@ function git(args) {
   }).trim();
 }
 
-const refTag = process.env.RELEASE_TAG || (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : "");
+const refTag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : "";
 let tags = refTag ? [refTag] : [];
 
 if (tags.length === 0) {
   try {
     tags = git(["tag", "--points-at", "HEAD"]).split("\n").filter(Boolean);
-  } catch {
+  } catch (err) {
     console.error("Failed to read git tags for HEAD.");
     process.exit(1);
   }

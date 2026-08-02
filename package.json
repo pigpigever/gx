@@ -1,6 +1,6 @@
 {
   "name": "gx",
-  "version": "1.4.2",
+  "version": "1.3.5",
   "description": "Git Extended — batch PR creation, safe merge, and git workflow automation",
   "type": "module",
   "packageManager": "pnpm@11.15.1",
@@ -19,8 +19,6 @@
     "lint": "pnpm run lint:tsc && pnpm run lint:test && pnpm run lint:workflows && pnpm run lint:ox",
     "lint:ox": "oxlint src tests scripts vitest.config.ts tsup.config.ts --vitest-plugin",
     "lint:tsc": "tsc --noEmit",
-    "lint:test": "tsc --noEmit -p tests/tsconfig.json",
-    "lint:workflows": "node scripts/check-workflows.mjs",
     "check:version": "node scripts/check-version.mjs",
     "verify": "pnpm run lint && pnpm run build && pnpm run test",
     "release:patch": "pnpm version patch && git push && git push --tags && pnpm publish",
