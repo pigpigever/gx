@@ -148,6 +148,29 @@ export async function mergeBranch(source: string): Promise<{ hasConflicts: boole
   }
 }
 
+export function branchExistsLocally(branch: string): boolean {
+  return git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) !== "";
+}
+
+export async function checkoutOrCreateBranch(branch: string): Promise<void> {
+  if (branchExistsLocally(branch)) {
+    await gitAsync(["checkout", branch]);
+  } else {
+    await gitAsync(["checkout", "-b", branch, `origin/${branch}`]);
+  }
+}
+
+export function isAncestor(ancestor: string, descendant: string): boolean {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
+      stdio: "pipe",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function commitMerge(): Promise<void> {
   await gitAsync(["commit", "--no-edit"]);
 }

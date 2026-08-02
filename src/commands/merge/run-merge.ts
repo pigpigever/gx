@@ -5,16 +5,14 @@ import {
   createBranch,
   setGxMergeMetadata,
   mergeBranch,
-  pushBranch,
   isMergeInProgress,
 } from "@/lib/git.js";
 import { getDefaultMergeTarget } from "@/lib/config-store.js";
-import { createPR, isGhAuthenticated } from "@/lib/github.js";
-import { generateBody, getPrTitle } from "@/lib/formatter.js";
 import { startSpinner, succeed, fail } from "@/lib/spinner.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 import { createTempBranchName } from "./temp-branch.js";
+import { finalizeMergeToTarget } from "./finalize-merge.js";
 
 interface MergeOptions {
   source?: string;
@@ -26,10 +24,6 @@ export async function runMerge(opts: MergeOptions): Promise<void> {
   // ── Pre-flight ──
   if (isMergeInProgress()) {
     throw new Error(t("merge.inProgress"));
-  }
-
-  if (!await isGhAuthenticated()) {
-    throw new Error(t("pr.authError"));
   }
 
   const ctx = getGitContext();
@@ -51,7 +45,7 @@ export async function runMerge(opts: MergeOptions): Promise<void> {
     console.log(`  1. ${t("merge.dryRunStep1", { branch: targetBranch })}`);
     console.log(`  2. ${t("merge.dryRunStep2")}`);
     console.log(`  3. ${t("merge.dryRunStep3", { source: sourceBranch })}`);
-    console.log(`  4. ${t("merge.dryRunStep4")}`);
+    console.log(`  4. ${t("merge.dryRunStep4", { target: targetBranch })}`);
     console.log(`  5. ${t("merge.dryRunStep5", { target: targetBranch })}`);
     return;
   }
@@ -103,30 +97,6 @@ export async function runMerge(opts: MergeOptions): Promise<void> {
 
   succeed(spinner, t("merge.mergedClean"));
 
-  // ── Step 4: Push ──
-  spinner = startSpinner(t("merge.pushing"));
-  await pushBranch(tempBranch);
-  succeed(spinner, t("merge.pushed", { name: chalk.cyan(tempBranch) }));
-
-  // ── Step 5: Create PR ──
-  spinner = startSpinner(t("merge.creatingPr"));
-  const title = await getPrTitle(sourceBranch);
-  const body = await generateBody(sourceBranch, targetBranch);
-
-  const pr = await createPR({
-    owner: ctx.owner,
-    repo: ctx.repo,
-    head: tempBranch,
-    base: targetBranch,
-    title,
-    body: `Merges \`${sourceBranch}\` into \`${targetBranch}\`\n\n${body}`,
-    draft: false,
-  });
-
-  succeed(spinner, t("merge.prCreated", { url: pr.url }));
-  out.blank();
-  console.log(
-    chalk.dim(t("merge.afterMergeNote", { number: pr.number }))
-  );
-  out.blank();
+  // ── Step 4: Merge temp branch into target & push ──
+  await finalizeMergeToTarget(tempBranch, sourceBranch, targetBranch);
 }
