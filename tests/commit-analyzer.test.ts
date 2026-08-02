@@ -11,9 +11,7 @@ import {
   hasStagedChanges,
   getStagedDiff,
   runCommit,
-  COMMIT_TYPES,
 } from "../src/lib/commit-analyzer.js";
-import type { CommitType } from "../src/lib/commit-analyzer.js";
 
 // ── Pure function tests ──
 

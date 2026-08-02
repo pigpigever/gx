@@ -1,5 +1,4 @@
-import { promisify } from "node:util";
-import { exec as execCb } from "node:child_process";
+import { execFile } from "node:child_process";
 import chalk from "chalk";
 import {
   getGitContext,
@@ -7,15 +6,20 @@ import {
   deleteLocalBranch,
   isMergeInProgress,
   isOnGxMergeBranch,
+  getGxMergeMetadata,
 } from "@/lib/git.js";
 import { confirmAction } from "@/lib/interactor.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
-
-const execAsync = promisify(execCb);
+import { parseLegacyTempBranch } from "./temp-branch.js";
 
 async function abortGitMerge(): Promise<void> {
-  await execAsync("git merge --abort");
+  await new Promise<void>((resolve, reject) => {
+    execFile("git", ["merge", "--abort"], (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
 }
 
 export async function abortMerge(): Promise<void> {
@@ -38,12 +42,8 @@ export async function abortMerge(): Promise<void> {
   }
 
   // Switch back to source branch
-  const targetMatch = tempBranch.match(/merge\/.+-to-(.+)-\d{12}$/);
-  const targetHyphen = targetMatch ? targetMatch[1].replace(/\//g, "-") : "";
-  const sourceMatch = targetHyphen
-    ? tempBranch.match(new RegExp(`merge/(.+)-to-${targetHyphen.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d{12}$`))
-    : tempBranch.match(/merge\/(.+)-to-/);
-  const sourceBranch = sourceMatch ? sourceMatch[1].replace(/-/g, "/") : "main";
+  const metadata = getGxMergeMetadata(tempBranch) ?? parseLegacyTempBranch(tempBranch);
+  const sourceBranch = metadata.sourceBranch === "unknown" ? "main" : metadata.sourceBranch;
 
   try {
     await checkoutBranch(sourceBranch);

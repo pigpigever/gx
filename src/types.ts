@@ -28,8 +28,22 @@ export interface GxConfig {
   version: number;
   language?: string;
   ai?: AiConfig;
+  aiProfiles?: Record<string, AiConfig>;
+  activeAiProfile?: string;
+  pr?: PrConfig;
   commit?: CommitConfig;
   repos: Record<string, RepoConfig>; // "owner/repo" → RepoConfig
+}
+
+export type PrTemplateSection = "summary" | "features" | "bugfixes" | "other" | "testing" | "source";
+
+export interface PrTemplateConfig {
+  sections?: PrTemplateSection[];
+  includeCommitHashes?: boolean;
+}
+
+export interface PrConfig {
+  template?: PrTemplateConfig;
 }
 
 export interface CommitConfig {

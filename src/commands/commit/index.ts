@@ -7,8 +7,15 @@ import {
 } from "@/lib/commit-analyzer.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
+import { commandAction } from "@/commands/shared/action.js";
 import { runInteractiveCommit, printAnalysis } from "./interactive.js";
 import { runAiCommit } from "./ai-commit.js";
+
+interface CommitOptions {
+  message?: string;
+  ai?: boolean;
+  dryRun?: boolean;
+}
 
 export function commitCommand(): Command {
   const cmd = new Command("commit")
@@ -16,14 +23,13 @@ export function commitCommand(): Command {
     .option("-m, --message <text>", t("commit.optionMessage"))
     .option("--ai", t("commit.optionAi"))
     .option("--dry-run", t("commit.optionDryRun"))
-    .action(async (opts) => {
-      try { await runCommitCmd(opts); }
-      catch (err: any) { out.error(err.message); process.exit(1); }
-    });
+    .action(commandAction(async (opts) => {
+      await runCommitCmd(opts);
+    }));
   return cmd;
 }
 
-async function runCommitCmd(opts: any): Promise<void> {
+async function runCommitCmd(opts: CommitOptions): Promise<void> {
   // ── Shortcut: direct message ──
   if (opts.message) {
     if (!hasStagedChanges()) {
@@ -49,8 +55,8 @@ async function runCommitCmd(opts: any): Promise<void> {
 
   // ── Route ──
   if (opts.ai) {
-    await runAiCommit(analysis, opts.dryRun);
+    await runAiCommit(analysis, opts.dryRun ?? false);
   } else {
-    await runInteractiveCommit(analysis, opts.dryRun);
+    await runInteractiveCommit(analysis, opts.dryRun ?? false);
   }
 }

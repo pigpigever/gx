@@ -3,6 +3,7 @@ import {
   getGitContext,
   fetchBranch,
   createBranch,
+  setGxMergeMetadata,
   mergeBranch,
   pushBranch,
   isMergeInProgress,
@@ -13,8 +14,15 @@ import { generateBody, getPrTitle } from "@/lib/formatter.js";
 import { startSpinner, succeed, fail } from "@/lib/spinner.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
+import { createTempBranchName } from "./temp-branch.js";
 
-export async function runMerge(opts: any): Promise<void> {
+interface MergeOptions {
+  source?: string;
+  into?: string;
+  dryRun?: boolean;
+}
+
+export async function runMerge(opts: MergeOptions): Promise<void> {
   // ── Pre-flight ──
   if (isMergeInProgress()) {
     throw new Error(t("merge.inProgress"));
@@ -54,11 +62,11 @@ export async function runMerge(opts: any): Promise<void> {
   succeed(spinner, t("merge.fetched", { branch: targetBranch }));
 
   // ── Step 2: Create temp merge branch ──
-  const timestamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 12);
-  const tempBranch = `merge/${sourceBranch.replace(/\//g, "-")}-to-${targetBranch.replace(/\//g, "-")}-${timestamp}`;
+  const tempBranch = createTempBranchName(sourceBranch, targetBranch);
 
   spinner = startSpinner(t("merge.creatingTemp", { name: tempBranch }));
   await createBranch(tempBranch, targetBranch);
+  await setGxMergeMetadata(tempBranch, sourceBranch, targetBranch);
   succeed(spinner, t("merge.createdTemp", { name: chalk.cyan(tempBranch) }));
 
   // ── Step 3: Merge source into temp ──

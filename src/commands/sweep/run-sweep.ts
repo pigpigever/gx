@@ -8,9 +8,15 @@ import { getPRsForBranch, type BranchPRInfo } from "@/lib/github.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 import { prStateIcon } from "@/commands/shared/pr-icons.js";
-import { getTempBranches, type TempBranch } from "./utils.js";
+import { getTempBranches } from "./utils.js";
 
-export async function runSweep(opts: any): Promise<void> {
+interface SweepOptions {
+  dryRun?: boolean;
+  yes?: boolean;
+  mine?: boolean;
+}
+
+export async function runSweep(opts: SweepOptions): Promise<void> {
   const ctx = getGitContext();
 
   out.blank();

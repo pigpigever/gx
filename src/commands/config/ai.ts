@@ -5,10 +5,59 @@ import { AI_PROVIDERS, testAiConnection, normalizeEndpoint } from "@/lib/ai.js";
 import { startSpinner, succeed, fail } from "@/lib/spinner.js";
 import * as out from "@/lib/output.js";
 import { t } from "@/lib/i18n.js";
+import type { AiConfig } from "@/types.js";
 
-export async function runAiConfig(): Promise<void> {
+function defaultProfileName(provider: string): string {
+  return provider === "custom" ? "custom" : provider;
+}
+
+function maskKey(apiKey: string): string {
+  if (!apiKey) return t("aiConfig.noApiKey");
+  if (apiKey.length <= 8) return "********";
+  return `${apiKey.slice(0, 4)}...${apiKey.slice(-4)}`;
+}
+
+export async function listAiProfiles(): Promise<void> {
   const config = loadConfig();
-  const existing = config.ai;
+  const profiles = config.aiProfiles ?? {};
+  const names = Object.keys(profiles);
+
+  if (names.length === 0) {
+    out.info(t("aiConfig.noProfiles"));
+    return;
+  }
+
+  console.log(chalk.bold(t("aiConfig.profilesHeader")));
+  out.blank();
+  for (const name of names) {
+    const profile = profiles[name];
+    const active = name === config.activeAiProfile ? chalk.green("*") : " ";
+    console.log(
+      `  ${active} ${chalk.bold(name)}  ${chalk.dim(profile.provider || "custom")}  ${profile.model}  ${chalk.dim(maskKey(profile.apiKey))}`
+    );
+  }
+  out.blank();
+}
+
+export async function useAiProfile(profile: string): Promise<void> {
+  const config = loadConfig();
+  const selected = config.aiProfiles?.[profile];
+  if (!selected) {
+    throw new Error(t("aiConfig.profileNotFound", { profile }));
+  }
+
+  config.activeAiProfile = profile;
+  config.ai = selected;
+  saveConfig(config);
+  out.success(t("aiConfig.profileActivated", { profile }));
+}
+
+export async function runAiConfig(profileName?: string): Promise<void> {
+  const config = loadConfig();
+  const profiles = config.aiProfiles ?? {};
+  const existing = profileName
+    ? profiles[profileName]
+    : profiles[config.activeAiProfile ?? ""] ?? config.ai;
 
   // Step 1: Select provider
   console.log(chalk.bold(t("aiConfig.selectProvider")));
@@ -23,6 +72,12 @@ export async function runAiConfig(): Promise<void> {
   });
 
   const preset = AI_PROVIDERS.find((p) => p.value === provider)!;
+  const defaultName = profileName || defaultProfileName(provider);
+  const profile = await input({
+    message: t("aiConfig.profilePrompt"),
+    default: defaultName,
+    validate: (v) => v.trim().length > 0 || t("aiConfig.profileRequired"),
+  });
 
   // Step 2: Endpoint (only for custom)
   let endpoint = preset.endpoint;
@@ -89,11 +144,14 @@ export async function runAiConfig(): Promise<void> {
     return;
   }
 
-  config.ai = { provider, model, endpoint: normalizeEndpoint(endpoint), apiKey };
+  const aiConfig: AiConfig = { provider, model, endpoint: normalizeEndpoint(endpoint), apiKey };
+  config.aiProfiles = { ...profiles, [profile]: aiConfig };
+  config.activeAiProfile = profile;
+  config.ai = aiConfig;
   saveConfig(config);
 
   out.blank();
-  out.success(t("aiConfig.saved"));
+  out.success(t("aiConfig.savedProfile", { profile }));
   console.log(chalk.dim(t("aiConfig.configPath", { path: "~/.config/gx/config.yaml" })));
   out.blank();
 }

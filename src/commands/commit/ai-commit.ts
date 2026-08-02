@@ -11,6 +11,10 @@ import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 import { runInteractiveCommit } from "./interactive.js";
 
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 export async function runAiCommit(
   analysis: ReturnType<typeof analyzeStaged>,
   dryRun: boolean
@@ -63,9 +67,9 @@ export async function runAiCommit(
 
     await runCommit(msg);
     out.success(t("commit.committed", { msg: msg.split("\n")[0] }));
-  } catch (err: any) {
+  } catch (err) {
     fail(spinner, t("commit.aiFailed"));
-    out.warning(err.message);
+    out.warning(errorMessage(err));
     out.info(t("commit.aiFallback"));
     await runInteractiveCommit(analysis, dryRun);
   }

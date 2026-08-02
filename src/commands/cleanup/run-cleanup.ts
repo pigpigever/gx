@@ -9,7 +9,13 @@ import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 import { prStateIcon } from "@/commands/shared/pr-icons.js";
 
-export async function runCleanup(opts: any): Promise<void> {
+interface CleanupOptions {
+  dryRun?: boolean;
+  yes?: boolean;
+  mine?: boolean;
+}
+
+export async function runCleanup(opts: CleanupOptions): Promise<void> {
   const ctx = getGitContext();
   let targets = getRepoTargets(ctx.owner, ctx.repo);
   if (targets.length === 0) targets = ["main", "master", "develop"];

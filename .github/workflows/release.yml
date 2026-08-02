@@ -8,7 +8,16 @@ permissions:
   contents: write
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches package version
+        run: node scripts/check-version.mjs
+
   binaries:
+    needs: [version]
     strategy:
       matrix:
         include:

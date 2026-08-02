@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { t } from "@/lib/i18n.js";
-import * as out from "@/lib/output.js";
+import { commandAction } from "@/commands/shared/action.js";
 import { runMerge } from "./run-merge.js";
 import { continueMerge } from "./continue-merge.js";
 import { abortMerge } from "./abort-merge.js";
@@ -13,20 +13,15 @@ export function mergeCommand(): Command {
     .option("--continue", t("merge.optionContinue"))
     .option("--abort", t("merge.optionAbort"))
     .option("--dry-run", t("merge.optionDryRun"))
-    .action(async (opts) => {
-      try {
-        if (opts.continue) {
-          await continueMerge();
-        } else if (opts.abort) {
-          await abortMerge();
-        } else {
-          await runMerge(opts);
-        }
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
+    .action(commandAction(async (opts) => {
+      if (opts.continue) {
+        await continueMerge();
+      } else if (opts.abort) {
+        await abortMerge();
+      } else {
+        await runMerge(opts);
       }
-    });
+    }));
 
   return cmd;
 }

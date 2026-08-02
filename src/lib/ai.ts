@@ -26,14 +26,38 @@ function isFreeProvider(value?: string): boolean {
   return AI_PROVIDERS.some((p) => p.value === value && p.free);
 }
 
-export function getAiConfig(): AiConfig | null {
+function isUsableAiConfig(config?: Partial<AiConfig>): config is AiConfig {
+  return !!config?.model && !!config.endpoint && (!!config.apiKey || isFreeProvider(config.provider));
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readChatCompletionContent(data: unknown): string {
+  if (!isRecord(data) || !Array.isArray(data.choices)) return "";
+  const first = data.choices[0];
+  if (!isRecord(first) || !isRecord(first.message)) return "";
+  const content = first.message.content;
+  return typeof content === "string" ? content.trim() : "";
+}
+
+export function getAiConfig(profileName?: string): AiConfig | null {
   const config = loadConfig();
-  // 优先读顶层 ai，fallback 到 commit.ai
-  if (config.ai) {
-    if (config.ai.apiKey || isFreeProvider(config.ai.provider)) {
-      return config.ai;
-    }
+
+  const selectedProfile = profileName || process.env.GX_AI_PROFILE || config.activeAiProfile;
+  if (selectedProfile) {
+    const profile = config.aiProfiles?.[selectedProfile];
+    if (isUsableAiConfig(profile)) return profile;
   }
+
+  // 优先读顶层 ai，fallback 到 commit.ai
+  if (isUsableAiConfig(config.ai)) return config.ai;
+
   if (config.commit?.ai) {
     if (config.commit.ai.apiKey || isFreeProvider(config.commit.ai.provider)) {
       return {
@@ -100,8 +124,8 @@ export async function callAiApi(
         max_tokens: 1500,
       }),
     });
-  } catch (err: any) {
-    throw new Error(`Network error: ${err.message}`);
+  } catch (err) {
+    throw new Error(`Network error: ${errorMessage(err)}`);
   }
 
   if (!res.ok) {
@@ -120,8 +144,8 @@ export async function callAiApi(
     throw new Error(`API ${res.status}: ${body.slice(0, 200)}`);
   }
 
-  const data = await res.json() as any;
-  const text = data.choices?.[0]?.message?.content?.trim();
+  const data: unknown = await res.json();
+  const text = readChatCompletionContent(data);
   if (!text) throw new Error("Empty response from AI");
 
   return text;
@@ -137,7 +161,7 @@ export async function testAiConnection(
   try {
     const reply = await callAiApi(endpoint, apiKey, model, "Say 'Hello' in one word.");
     return { success: true, message: reply };
-  } catch (err: any) {
-    return { success: false, message: err.message };
+  } catch (err) {
+    return { success: false, message: errorMessage(err) };
   }
 }
