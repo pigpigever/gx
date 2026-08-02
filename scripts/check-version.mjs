@@ -21,7 +21,7 @@ let tags = refTag ? [refTag] : [];
 if (tags.length === 0) {
   try {
     tags = git(["tag", "--points-at", "HEAD"]).split("\n").filter(Boolean);
-  } catch {
+  } catch (err) {
     console.error("Failed to read git tags for HEAD.");
     process.exit(1);
   }
