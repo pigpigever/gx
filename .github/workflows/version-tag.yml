@@ -1,0 +1,83 @@
+name: Version Tag
+
+on:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: version-tag-main
+  cancel-in-progress: false
+
+jobs:
+  version-tag:
+    if: ${{ github.event.head_commit == null || !startsWith(github.event.head_commit.message, 'chore: release v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify
+        run: pnpm run verify
+
+      - name: Infer version bump
+        id: bump
+        run: node scripts/infer-version-bump.mjs
+
+      - name: Stop when no release changes exist
+        if: ${{ steps.bump.outputs.bump == 'none' }}
+        run: echo "No commits since the latest version tag."
+
+      - name: Configure git author
+        if: ${{ steps.bump.outputs.bump != 'none' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Bump package version
+        if: ${{ steps.bump.outputs.bump != 'none' }}
+        run: pnpm version ${{ steps.bump.outputs.bump }} --no-git-tag-version
+
+      - name: Read release version
+        if: ${{ steps.bump.outputs.bump != 'none' }}
+        id: version
+        run: |
+          version="$(node -e "const fs = require('node:fs'); console.log(JSON.parse(fs.readFileSync('package.json', 'utf8')).version)")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Commit release version
+        if: ${{ steps.bump.outputs.bump != 'none' }}
+        run: |
+          git add package.json pnpm-lock.yaml
+          git commit -m "chore: release v${{ steps.version.outputs.version }}"
+
+      - name: Create release tag
+        if: ${{ steps.bump.outputs.bump != 'none' }}
+        run: git tag "${{ steps.version.outputs.tag }}"
+
+      - name: Push release commit and tag
+        if: ${{ steps.bump.outputs.bump != 'none' }}
+        run: |
+          git push origin HEAD:main
+          git push origin "${{ steps.version.outputs.tag }}"
+
+      - name: Dispatch release workflow
+        if: ${{ steps.bump.outputs.bump != 'none' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --ref main -f tag="${{ steps.version.outputs.tag }}"
