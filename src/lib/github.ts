@@ -1,16 +1,20 @@
-import { execSync, exec as execCb } from "node:child_process";
+import { execFileSync, execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PRCreateOptions, PROverview } from "../types.js";
 
-function execAsync(cmd: string): Promise<string> {
+function ghAsync(args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execCb(cmd, {
+    execFile("gh", args, {
       encoding: "utf-8",
       maxBuffer: 10 * 1024 * 1024,
-    }, (err, stdout) => {
-      if (err) reject(err);
-      else resolve(stdout.trim());
+    }, (err, stdout, stderr) => {
+      if (err) {
+        (err as Error & { stderr?: string }).stderr = stderr;
+        reject(err);
+      } else {
+        resolve(stdout.trim());
+      }
     });
   });
 }
@@ -20,7 +24,7 @@ function execAsync(cmd: string): Promise<string> {
 export function getAuthToken(): string | null {
   // 1. gh CLI token
   try {
-    const token = execSync("gh auth token", {
+    const token = execFileSync("gh", ["auth", "token"], {
       encoding: "utf-8",
       stdio: ["pipe", "pipe", "pipe"],
     }).trim();
@@ -56,7 +60,7 @@ export function getAuthToken(): string | null {
 
 export function isGhInstalled(): boolean {
   try {
-    execSync("gh --version", { stdio: "pipe" });
+    execFileSync("gh", ["--version"], { stdio: "pipe" });
     return true;
   } catch {
     return false;
@@ -65,7 +69,7 @@ export function isGhInstalled(): boolean {
 
 export async function isGhAuthenticated(): Promise<boolean> {
   try {
-    await execAsync("gh auth status");
+    await ghAsync(["auth", "status"]);
     return true;
   } catch {
     return getAuthToken() !== null;
@@ -86,9 +90,14 @@ export async function checkExistingPR(
   base: string
 ): Promise<ExistingPR | null> {
   try {
-    const json = await execAsync(
-      `gh pr list --head "${head}" --base "${base}" --state open --json number,url --limit 1`
-    );
+    const json = await ghAsync([
+      "pr", "list",
+      "--head", head,
+      "--base", base,
+      "--state", "open",
+      "--json", "number,url",
+      "--limit", "1",
+    ]);
 
     if (!json || json === "[]") return null;
 
@@ -151,13 +160,18 @@ function parseGhPrError(stderr: string, head: string, base: string): string {
 export async function createPR(opts: PRCreateOptions): Promise<CreatedPR> {
   const { owner, repo, head, base, title, body, draft } = opts;
 
-  let cmd = `gh pr create --repo "${owner}/${repo}" --head "${head}" --base "${base}"`;
-  cmd += ` --title "${escapeShell(title)}"`;
-  cmd += ` --body "${escapeShell(body)}"`;
-  if (draft) cmd += " --draft";
+  const args = [
+    "pr", "create",
+    "--repo", `${owner}/${repo}`,
+    "--head", head,
+    "--base", base,
+    "--title", title,
+    "--body", body,
+  ];
+  if (draft) args.push("--draft");
 
   try {
-    const output = await execAsync(cmd);
+    const output = await ghAsync(args);
 
     const numMatch = output.match(/\/pull\/(\d+)/);
     const number = numMatch ? parseInt(numMatch[1], 10) : 0;
@@ -178,18 +192,24 @@ export async function createPR(opts: PRCreateOptions): Promise<CreatedPR> {
 
 async function createPRRestAsync(opts: PRCreateOptions, token: string): Promise<CreatedPR | null> {
   try {
-    const body = JSON.stringify({
-      title: opts.title,
-      body: opts.body,
-      head: opts.head,
-      base: opts.base,
-      draft: opts.draft,
+    const res = await fetch(`https://api.github.com/repos/${opts.owner}/${opts.repo}/pulls`, {
+      method: "POST",
+      headers: {
+        "Authorization": `token ${token}`,
+        "Accept": "application/vnd.github.v3+json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        title: opts.title,
+        body: opts.body,
+        head: opts.head,
+        base: opts.base,
+        draft: opts.draft,
+      }),
     });
 
-    const cmd = `curl -s -X POST "https://api.github.com/repos/${opts.owner}/${opts.repo}/pulls" -H "Authorization: token ${token}" -H "Accept: application/vnd.github.v3+json" -H "Content-Type: application/json" -d '${body.replace(/'/g, "'\\''")}'`;
-    const output = await execAsync(cmd);
-
-    const data = JSON.parse(output);
+    if (!res.ok) return null;
+    const data = await res.json() as any;
     if (data.html_url) {
       return { url: data.html_url, number: data.number };
     }
@@ -206,9 +226,13 @@ export async function listOpenPRs(
   repo: string
 ): Promise<PROverview[]> {
   try {
-    const json = await execAsync(
-      `gh pr list --repo "${owner}/${repo}" --state open --json number,title,headRefName,baseRefName,state,url,author,isDraft,statusCheckRollup --limit 50`
-    );
+    const json = await ghAsync([
+      "pr", "list",
+      "--repo", `${owner}/${repo}`,
+      "--state", "open",
+      "--json", "number,title,headRefName,baseRefName,state,url,author,isDraft,statusCheckRollup",
+      "--limit", "50",
+    ]);
 
     if (!json || json === "[]") return [];
 
@@ -237,10 +261,15 @@ async function listOpenPRsRestAsync(
   token: string
 ): Promise<PROverview[]> {
   try {
-    const cmd = `curl -s "https://api.github.com/repos/${owner}/${repo}/pulls?state=open&per_page=50" -H "Authorization: token ${token}" -H "Accept: application/vnd.github.v3+json"`;
-    const output = await execAsync(cmd);
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls?state=open&per_page=50`, {
+      headers: {
+        "Authorization": `token ${token}`,
+        "Accept": "application/vnd.github.v3+json",
+      },
+    });
 
-    const data = JSON.parse(output);
+    if (!res.ok) return [];
+    const data = await res.json() as any;
     if (!Array.isArray(data)) return [];
 
     return data.map((pr: any) => ({
@@ -257,16 +286,6 @@ async function listOpenPRsRestAsync(
   } catch {
     return [];
   }
-}
-
-// ── Helpers ──
-
-function escapeShell(str: string): string {
-  return str
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/\$/g, "\\$")
-    .replace(/`/g, "\\`");
 }
 
 function parseCIStatus(
@@ -292,9 +311,11 @@ function parseCIStatus(
 
 export async function checkPRConflicts(owner: string, repo: string, number: number): Promise<boolean> {
   try {
-    const json = await execAsync(
-      `gh pr view ${number} --repo "${owner}/${repo}" --json mergeable`
-    );
+    const json = await ghAsync([
+      "pr", "view", String(number),
+      "--repo", `${owner}/${repo}`,
+      "--json", "mergeable",
+    ]);
     const data = JSON.parse(json);
     return data.mergeable === "CONFLICTING";
   } catch {
@@ -313,9 +334,12 @@ export interface BranchPRInfo {
 
 export async function getPRsForBranch(owner: string, repo: string, head: string): Promise<BranchPRInfo[]> {
   try {
-    const json = await execAsync(
-      `gh pr list --head "${head}" --repo "${owner}/${repo}" --json number,title,state,url`
-    );
+    const json = await ghAsync([
+      "pr", "list",
+      "--head", head,
+      "--repo", `${owner}/${repo}`,
+      "--json", "number,title,state,url",
+    ]);
     if (!json || json === "[]") return [];
     return JSON.parse(json) as BranchPRInfo[];
   } catch {

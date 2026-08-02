@@ -44,6 +44,55 @@ describe("getAiConfig", () => {
     expect(config!.provider).toBe("opencode");
   });
 
+  it("returns active AI profile when configured", () => {
+    mockLoadConfig.mockReturnValue({
+      activeAiProfile: "paid",
+      aiProfiles: {
+        free: { provider: "opencode", model: "big-pickle", endpoint: "https://opencode.ai/zen/v1/chat/completions", apiKey: "" },
+        paid: { provider: "openai", model: "gpt-4o-mini", endpoint: "https://api.openai.com/v1/chat/completions", apiKey: "sk-paid" },
+      },
+      repos: {},
+    });
+
+    const config = getAiConfig();
+    expect(config).toEqual({
+      provider: "openai",
+      model: "gpt-4o-mini",
+      endpoint: "https://api.openai.com/v1/chat/completions",
+      apiKey: "sk-paid",
+    });
+  });
+
+  it("returns explicitly requested AI profile", () => {
+    mockLoadConfig.mockReturnValue({
+      activeAiProfile: "paid",
+      aiProfiles: {
+        free: { provider: "opencode", model: "big-pickle", endpoint: "https://opencode.ai/zen/v1/chat/completions", apiKey: "" },
+        paid: { provider: "openai", model: "gpt-4o-mini", endpoint: "https://api.openai.com/v1/chat/completions", apiKey: "sk-paid" },
+      },
+      repos: {},
+    });
+
+    const config = getAiConfig("free");
+    expect(config?.provider).toBe("opencode");
+    expect(config?.apiKey).toBe("");
+  });
+
+  it("uses GX_AI_PROFILE env var as profile override", () => {
+    mockLoadConfig.mockReturnValue({
+      activeAiProfile: "paid",
+      aiProfiles: {
+        free: { provider: "opencode", model: "big-pickle", endpoint: "https://opencode.ai/zen/v1/chat/completions", apiKey: "" },
+        paid: { provider: "openai", model: "gpt-4o-mini", endpoint: "https://api.openai.com/v1/chat/completions", apiKey: "sk-paid" },
+      },
+      repos: {},
+    });
+    vi.stubEnv("GX_AI_PROFILE", "free");
+
+    const config = getAiConfig();
+    expect(config?.provider).toBe("opencode");
+  });
+
   it("falls back to commit.ai when top-level ai has no apiKey", () => {
     mockLoadConfig.mockReturnValue({
       ai: { provider: "deepseek", apiKey: "" },

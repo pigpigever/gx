@@ -22,6 +22,27 @@ import { t } from "@/lib/i18n.js";
 import type { PRResult } from "@/types.js";
 import * as out from "@/lib/output.js";
 
+interface PRDraft {
+  target: string;
+  title: string;
+  body: string;
+}
+
+function printDryRunDrafts(sourceBranch: string, drafts: PRDraft[]): void {
+  out.blank();
+  console.log(chalk.bold.cyan(`${t("general.dryRunPrefix")} ${t("pr.dryRunWouldCreate")}`));
+  out.blank();
+  for (const draft of drafts) {
+    console.log(
+      `  ${chalk.dim("→")} ${chalk.bold(sourceBranch)} ${chalk.dim("→")} ${chalk.bold(draft.target)}  "${draft.title}"`
+    );
+    console.log(chalk.dim("  ───"));
+    console.log(draft.body);
+    out.blank();
+  }
+  console.log(chalk.dim(t("general.totalPrs", { count: drafts.length })));
+}
+
 export function translatePrError(err: string, head: string, base: string): string {
   if (err.startsWith("errorNoCommits|")) {
     return t("pr.errorNoCommits", { head, base });
@@ -87,25 +108,19 @@ export async function runPr(opts: any): Promise<void> {
     throw new Error(t("pr.sourceIsTarget", { source: sourceBranch }));
   }
 
-  if (await hasUnpushedCommits(sourceBranch)) {
+  const hasUnpushed = await hasUnpushedCommits(sourceBranch);
+
+  if (hasUnpushed) {
     succeed(spinner, t("pr.preflightUnpushed"));
   } else {
     succeed(spinner, t("pr.preflightPassed"));
   }
 
-  if (await hasUnpushedCommits(sourceBranch)) {
-    if (!opts.yes) {
-      const proceed = await confirmAction(
-        t("pr.unpushedConfirm", { branch: sourceBranch }),
-        false
-      );
-      if (!proceed) {
-        console.log(chalk.dim(t("general.aborted")));
-        return;
-      }
-    } else {
-      out.warning(t("pr.unpushedWarn", { branch: sourceBranch }));
+  if (hasUnpushed) {
+    if (!opts.yes && !opts.allowUnpushed) {
+      throw new Error(t("pr.unpushedBlock", { branch: sourceBranch }));
     }
+    out.warning(t("pr.unpushedWarn", { branch: sourceBranch }));
   }
 
   // ── Determine targets ──
@@ -199,24 +214,8 @@ export async function runPr(opts: any): Promise<void> {
     return;
   }
 
-  // ── Dry run ──
-  if (opts.dryRun) {
-    out.blank();
-    console.log(chalk.bold.cyan(`${t("general.dryRunPrefix")} ${t("pr.dryRunWouldCreate")}`));
-    out.blank();
-    for (const target of validTargets) {
-      const title = opts.title || await getPrTitle(sourceBranch);
-      console.log(
-        `  ${chalk.dim("→")} ${chalk.bold(sourceBranch)} ${chalk.dim("→")} ${chalk.bold(target)}  "${title}"`
-      );
-    }
-    out.blank();
-    console.log(chalk.dim(t("general.totalPrs", { count: validTargets.length })));
-    return;
-  }
-
   // ── Confirm ──
-  if (!opts.yes) {
+  if (!opts.yes && !opts.dryRun) {
     out.blank();
     console.log(chalk.bold(t("pr.readyToCreate", { count: validTargets.length })));
     for (const target of validTargets) {
@@ -230,66 +229,88 @@ export async function runPr(opts: any): Promise<void> {
     }
   }
 
-  // ── Create PRs in parallel with spinner ──
-  const createSpinner = startSpinner(t("pr.creating", { count: validTargets.length }));
-
   const results: PRResult[] = [...skippedTargets];
 
-  const prPromises = validTargets.map(async (target): Promise<PRResult> => {
-    createSpinner.text = t("pr.checkingExisting", { target });
+  // Generate PR drafts serially because AI calls and prompts share terminal state.
+  const drafts: PRDraft[] = [];
+  const draftSpinner = startSpinner(t("pr.generatingBody", { target: validTargets[0] }));
+
+  for (const target of validTargets) {
+    draftSpinner.text = t("pr.checkingExisting", { target });
     const existing = await checkExistingPR(ctx.owner, ctx.repo, sourceBranch, target);
     if (existing) {
-      return {
+      results.push({
         target,
         status: "skipped",
         url: existing.url,
         number: existing.number,
         error: `${t("pr.existingPrHint", { number: existing.number })}`,
-      };
+      });
+      continue;
     }
 
-    try {
-      createSpinner.text = t("pr.generatingBody", { target });
-      
-      // Determine if we should use AI
-      const aiConfig = getAiConfig();
-      const useAi = opts.ai === true || (opts.ai !== false && aiConfig);
-      
-      let title: string;
-      let body: string;
-      
-      if (useAi && aiConfig) {
-        // AI generation
-        createSpinner.text = t("pr.aiGenerating");
-        const aiContent = await generatePrContentWithAI(sourceBranch, target);
+    draftSpinner.text = t("pr.generatingBody", { target });
+
+    const aiConfig = getAiConfig(opts.aiProfile);
+    const useAi = opts.ai === true && aiConfig;
+
+    let title: string;
+    let body: string;
+
+    if (useAi) {
+      try {
+        draftSpinner.text = t("pr.aiGenerating");
+        const aiContent = await generatePrContentWithAI(sourceBranch, target, aiConfig);
         title = opts.title || aiContent.title;
         body = opts.body || aiContent.body;
-        
-        // Show AI result for confirmation (unless --yes)
-        if (!opts.yes && !opts.title && !opts.body) {
-          succeed(createSpinner, t("pr.aiGenerated"));
+
+        if (!opts.yes && !opts.dryRun && !opts.title && !opts.body) {
+          succeed(draftSpinner, t("pr.aiGenerated"));
           out.blank();
           console.log(chalk.bold(t("pr.aiTitle") + ": ") + title);
           console.log(chalk.dim("───"));
           console.log(body);
           console.log(chalk.dim("───"));
           out.blank();
-          
+
           const proceed = await confirm({ message: t("pr.aiConfirm"), default: true });
           if (!proceed) {
             out.info(t("pr.aiFallback"));
             title = opts.title || await getPrTitle(sourceBranch);
             body = opts.body || await generateBody(sourceBranch, target);
           }
-          createSpinner.text = t("pr.creatingForTarget", { target });
-          createSpinner.start();
+          draftSpinner.start(t("pr.generatingBody", { target }));
         }
-      } else {
-        // Traditional generation
+      } catch (err: any) {
+        out.warning(`${t("pr.aiFallback")}: ${err.message}`);
         title = opts.title || await getPrTitle(sourceBranch);
         body = opts.body || await generateBody(sourceBranch, target);
       }
-      
+    } else {
+      title = opts.title || await getPrTitle(sourceBranch);
+      body = opts.body || await generateBody(sourceBranch, target);
+    }
+
+    drafts.push({ target, title, body });
+  }
+  succeed(draftSpinner, t("pr.draftsGenerated", { count: drafts.length }));
+
+  if (drafts.length === 0) {
+    out.printPRResults(results);
+    return;
+  }
+
+  if (opts.dryRun) {
+    printDryRunDrafts(sourceBranch, drafts);
+    return;
+  }
+
+  // ── Create PRs in parallel with spinner ──
+  const createSpinner = startSpinner(t("pr.creating", { count: drafts.length }));
+
+  const prPromises = drafts.map(async (draft): Promise<PRResult> => {
+    try {
+      const { target, title, body } = draft;
       createSpinner.text = t("pr.creatingForTarget", { target });
       const created = await createPR({
         owner: ctx.owner,
@@ -302,6 +323,7 @@ export async function runPr(opts: any): Promise<void> {
       });
       return { target, status: "created", url: created.url, number: created.number, error: "" };
     } catch (err: any) {
+      const target = draft.target;
       return { target, status: "error", url: "", number: null, error: translatePrError(err.message, sourceBranch, target) };
     }
   });
@@ -309,9 +331,9 @@ export async function runPr(opts: any): Promise<void> {
   const prResults = await Promise.all(prPromises);
   results.push(...prResults);
 
-  const created = prResults.filter((r) => r.status === "created").length;
-  const skipped = prResults.filter((r) => r.status === "skipped").length;
-  const errors = prResults.filter((r) => r.status === "error").length;
+  const created = results.filter((r) => r.status === "created").length;
+  const skipped = results.filter((r) => r.status === "skipped").length;
+  const errors = results.filter((r) => r.status === "error").length;
 
   if (errors > 0) {
     fail(createSpinner, t("pr.createdSkippedFailed", { created, skipped, failed: errors }));

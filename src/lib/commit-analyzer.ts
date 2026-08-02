@@ -1,17 +1,22 @@
-import { execSync } from "node:child_process";
-import { promisify } from "node:util";
-import { exec as execCb } from "node:child_process";
-
-const execAsync = promisify(execCb);
+import { execFileSync, execFile } from "node:child_process";
 
 // ── helpers ──
 
-function exec(cmd: string): string {
+function git(args: string[]): string {
   try {
-    return execSync(cmd, { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }).trim();
+    return execFileSync("git", args, { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }).trim();
   } catch {
     return "";
   }
+}
+
+function gitAsync(args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile("git", args, { encoding: "utf-8" as BufferEncoding }, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(stdout.trim());
+    });
+  });
 }
 
 // ── Types ──
@@ -112,24 +117,21 @@ export function inferTypeFromFiles(files: string[]): CommitType {
 // ── Main analysis ──
 
 export function analyzeStaged(): StagedAnalysis {
-  const files = exec("git diff --staged --name-only")
+  const files = git(["diff", "--staged", "--name-only"])
     .split("\n")
     .filter(Boolean);
-
-  const _stats = exec("git diff --staged --stat");
 
   // Count new/modified/deleted by whether file exists in HEAD
   let newFiles = 0, modFiles = 0, delFiles = 0;
   for (const file of files) {
-    const _exists = exec(`git ls-files --error-unmatch "${file}" 2>/dev/null && echo "exists"`);
-    const staged = exec(`git diff --staged --name-only --diff-filter=A -- "${file}"`);
-    const deleted = exec(`git diff --staged --name-only --diff-filter=D -- "${file}"`);
+    const staged = git(["diff", "--staged", "--name-only", "--diff-filter=A", "--", file]);
+    const deleted = git(["diff", "--staged", "--name-only", "--diff-filter=D", "--", file]);
     if (deleted) delFiles++;
     else if (staged) newFiles++;
     else modFiles++;
   }
 
-  const branchHint = inferTypeFromBranch(exec("git branch --show-current"));
+  const branchHint = inferTypeFromBranch(git(["branch", "--show-current"]));
   const fileType = inferTypeFromFiles(files);
   const suggestedScope = inferScope(files);
   const suggestedType = branchHint ?? fileType;
@@ -146,20 +148,15 @@ export function analyzeStaged(): StagedAnalysis {
 }
 
 export function hasStagedChanges(): boolean {
-  return exec("git diff --staged --name-only") !== "";
+  return git(["diff", "--staged", "--name-only"]) !== "";
 }
 
 export function getStagedDiff(): string {
-  return exec("git diff --staged");
+  return git(["diff", "--staged"]);
 }
 
 // ── Commit ──
 
 export async function runCommit(message: string): Promise<void> {
-  const escaped = message
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/\$/g, "\\$")
-    .replace(/`/g, "\\`");
-  await execAsync(`git commit -m "${escaped}"`);
+  await gitAsync(["commit", "-m", message]);
 }

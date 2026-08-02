@@ -63,6 +63,8 @@ gx pr --targets main,develop   # override targets for this run
 gx pr --branch feat/x          # PR from a different branch
 gx pr --draft                  # all PRs as drafts
 gx pr --dry-run                # preview without creating
+gx pr --ai --dry-run           # preview AI-generated PR messages
+gx pr --ai --ai-profile openai # use a saved AI profile for this run
 ```
 
 ### 🛡️ `gx merge` — safe merge via temp branch
@@ -135,6 +137,11 @@ gx config add main             # add target branch
 gx config remove staging       # remove target branch
 gx config list                 # show current targets
 gx config set-lang en          # set display language
+gx config ai opencode          # save and activate an AI profile
+gx config ai list              # show saved AI profiles
+gx config ai use openai        # switch active AI profile
+gx config pr-template          # show PR message template
+gx config pr-template --sections summary,features,bugfixes,other,source --no-hashes
 ```
 
 ## 🔍 How it works
@@ -151,6 +158,22 @@ gx config set-lang en          # set display language
 # ~/.config/gx/config.yaml
 version: 1
 language: en
+activeAiProfile: opencode
+aiProfiles:
+  opencode:
+    provider: opencode
+    model: big-pickle
+    endpoint: https://opencode.ai/zen/v1/chat/completions
+    apiKey: ""
+pr:
+  template:
+    sections:
+      - summary
+      - features
+      - bugfixes
+      - other
+      - source
+    includeCommitHashes: true
 repos:
   pigpigever/todo-list:
     targets:

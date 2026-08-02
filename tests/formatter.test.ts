@@ -8,12 +8,14 @@ const {
   mockGetLatestCommitMessage,
   mockGetAiConfig,
   mockCallAiApi,
+  mockLoadConfig,
 } = vi.hoisted(() => ({
   mockGetDiff: vi.fn(),
   mockGetUniqueCommits: vi.fn(),
   mockGetLatestCommitMessage: vi.fn(),
   mockGetAiConfig: vi.fn(),
   mockCallAiApi: vi.fn(),
+  mockLoadConfig: vi.fn(),
 }));
 
 vi.mock("../src/lib/git.js", () => ({
@@ -27,6 +29,10 @@ vi.mock("../src/lib/ai.js", () => ({
   callAiApi: mockCallAiApi,
 }));
 
+vi.mock("../src/lib/config-store.js", () => ({
+  loadConfig: mockLoadConfig,
+}));
+
 vi.mock("../src/lib/i18n.js", () => ({
   t: (key: string, vars?: Record<string, string>) => {
     const map: Record<string, string> = {
@@ -36,6 +42,7 @@ vi.mock("../src/lib/i18n.js", () => ({
       "formatter.features": "Features",
       "formatter.bugfixes": "Bugfixes",
       "formatter.other": "Other Changes",
+      "formatter.testing": "Testing",
       "formatter.featTag": "Features",
       "formatter.fixTag": "Fixes",
       "pr.aiNoKey": "No AI API key configured",
@@ -98,6 +105,7 @@ describe("branchToTitle", () => {
 describe("generateBody", () => {
   beforeEach(() => {
     mockGetUniqueCommits.mockReset();
+    mockLoadConfig.mockReturnValue({ repos: {} });
   });
 
   it("generates body with features and bugfixes", async () => {
@@ -124,8 +132,8 @@ describe("generateBody", () => {
 
     const body = await generateBody("feat/x", "main");
 
-    expect(body).toContain("## Summary");
-    expect(body).toContain("No unique commits");
+    expect(body).not.toContain("## Summary");
+    expect(body).not.toContain("No unique commits");
     expect(body).toContain("`feat/x` → `main`");
   });
 
@@ -151,6 +159,50 @@ describe("generateBody", () => {
     expect(body).toContain("### Bugfixes");
     expect(body).not.toContain("### Features");
   });
+
+  it("uses configured sections and omits empty configured sections", async () => {
+    mockLoadConfig.mockReturnValue({
+      pr: {
+        template: {
+          sections: ["features", "testing", "source"],
+          includeCommitHashes: false,
+        },
+      },
+      repos: {},
+    });
+    mockGetUniqueCommits.mockResolvedValue([
+      "aaa1111 feat: new feature",
+    ]);
+
+    const body = await generateBody("feat/new", "main");
+
+    expect(body).toContain("### Features");
+    expect(body).toContain("- new feature");
+    expect(body).not.toContain("aaa1111");
+    expect(body).not.toContain("### Testing");
+    expect(body).toContain("Source: `feat/new` → `main`");
+  });
+
+  it("omits disabled sections even when content exists", async () => {
+    mockLoadConfig.mockReturnValue({
+      pr: {
+        template: {
+          sections: ["summary", "source"],
+        },
+      },
+      repos: {},
+    });
+    mockGetUniqueCommits.mockResolvedValue([
+      "abc1234 feat: add login",
+      "def5678 fix: fix button",
+    ]);
+
+    const body = await generateBody("feat/login", "main");
+
+    expect(body).toContain("## Summary");
+    expect(body).not.toContain("### Features");
+    expect(body).not.toContain("### Bugfixes");
+  });
 });
 
 // ── generatePrContentWithAI ──
@@ -158,6 +210,7 @@ describe("generateBody", () => {
 describe("generatePrContentWithAI", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockLoadConfig.mockReturnValue({ repos: {} });
   });
 
   it("throws when no AI config", async () => {
@@ -237,6 +290,29 @@ describe("generatePrContentWithAI", () => {
     expect(promptArg).toContain("Source branch: feat/my-feature");
     expect(promptArg).toContain("Target branch: develop");
   });
+
+  it("passes configured PR template requirements in prompt", async () => {
+    mockLoadConfig.mockReturnValue({
+      pr: {
+        template: {
+          sections: ["summary", "features", "bugfixes", "other", "testing", "source"],
+          includeCommitHashes: false,
+        },
+      },
+      repos: {},
+    });
+    mockGetAiConfig.mockReturnValue({ model: "gpt-4o", endpoint: "https://api.test.com", apiKey: "sk" });
+    mockGetDiff.mockResolvedValue("+ diff");
+    mockGetUniqueCommits.mockResolvedValue(["aaa1111 feat: x"]);
+    mockCallAiApi.mockResolvedValue('{"title": "t", "body": "b"}');
+
+    await generatePrContentWithAI("feat/x", "main");
+
+    const promptArg = mockCallAiApi.mock.calls[0][3];
+    expect(promptArg).toContain("Summary, Features, Bug Fixes, Other Changes, Testing, Source");
+    expect(promptArg).toContain("Omit any body section that has no relevant content.");
+    expect(promptArg).toContain("Do not include commit hashes");
+  });
 });
 
 // ── Integration: real AI call with big-pickle ──
@@ -265,6 +341,7 @@ index abc1234..def5678 100644
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockLoadConfig.mockReturnValue({ repos: {} });
     mockGetDiff.mockResolvedValue(FAKE_DIFF);
     mockGetUniqueCommits.mockResolvedValue(FAKE_COMMITS);
     mockGetAiConfig.mockReturnValue({

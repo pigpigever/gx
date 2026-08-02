@@ -8,11 +8,39 @@ import {
   setTargets,
   getConfigPath,
   setLanguage,
+  loadConfig,
+  saveConfig,
 } from "@/lib/config-store.js";
 import { promptForConfig } from "@/lib/interactor.js";
 import { switchLanguage, t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
-import { runAiConfig } from "./ai.js";
+import { listAiProfiles, runAiConfig, useAiProfile } from "./ai.js";
+import type { PrTemplateSection } from "@/types.js";
+
+const PR_TEMPLATE_SECTIONS: PrTemplateSection[] = ["summary", "features", "bugfixes", "other", "testing", "source"];
+
+function parsePrTemplateSections(value: string): PrTemplateSection[] {
+  const sections = value.split(",").map((s) => s.trim()).filter(Boolean);
+  const invalid = sections.filter((section) => !PR_TEMPLATE_SECTIONS.includes(section as PrTemplateSection));
+  if (invalid.length > 0) {
+    throw new Error(t("config.prTemplateInvalidSections", {
+      sections: invalid.join(", "),
+      available: PR_TEMPLATE_SECTIONS.join(", "),
+    }));
+  }
+  return sections as PrTemplateSection[];
+}
+
+function printPrTemplateConfig(): void {
+  const template = loadConfig().pr?.template;
+  const sections = template?.sections?.length ? template.sections : ["summary", "features", "bugfixes", "other", "source"];
+  const includeHashes = template?.includeCommitHashes ?? true;
+
+  console.log(chalk.bold(t("config.prTemplateHeader")));
+  console.log(`  ${t("config.prTemplateSections")}: ${sections.join(", ")}`);
+  console.log(`  ${t("config.prTemplateHashes")}: ${includeHashes ? t("general.yes") : t("general.no")}`);
+  out.blank();
+}
 
 export function configCommand(): Command {
   const cmd = new Command("config")
@@ -127,11 +155,72 @@ export function configCommand(): Command {
     });
 
   cmd
+    .command("pr-template")
+    .description(t("config.prTemplateDesc"))
+    .option("--sections <list>", t("config.prTemplateSectionsOption"))
+    .option("--hashes", t("config.prTemplateHashesOption"))
+    .option("--no-hashes", t("config.prTemplateNoHashesOption"))
+    .action(async (opts, command: Command) => {
+      try {
+        const hasSections = typeof opts.sections === "string";
+        const hasHashes = command.getOptionValueSource("hashes") !== "default";
+
+        if (!hasSections && !hasHashes) {
+          printPrTemplateConfig();
+          return;
+        }
+
+        const config = loadConfig();
+        const current = config.pr?.template ?? {};
+        config.pr = {
+          ...config.pr,
+          template: {
+            ...current,
+            ...(hasSections ? { sections: parsePrTemplateSections(opts.sections) } : {}),
+            ...(hasHashes ? { includeCommitHashes: opts.hashes } : {}),
+          },
+        };
+        saveConfig(config);
+        out.success(t("config.prTemplateSaved"));
+        printPrTemplateConfig();
+      } catch (err: any) {
+        out.error(err.message);
+        process.exit(1);
+      }
+    });
+
+  const ai = cmd
     .command("ai")
     .description(t("config.aiDesc"))
+    .argument("[profile]", t("aiConfig.profileArgument"))
+    .action(async (profile?: string) => {
+      try {
+        await runAiConfig(profile);
+      } catch (err: any) {
+        out.error(err.message);
+        process.exit(1);
+      }
+    });
+
+  ai
+    .command("list")
+    .description(t("aiConfig.listDesc"))
     .action(async () => {
       try {
-        await runAiConfig();
+        await listAiProfiles();
+      } catch (err: any) {
+        out.error(err.message);
+        process.exit(1);
+      }
+    });
+
+  ai
+    .command("use")
+    .description(t("aiConfig.useDesc"))
+    .argument("<profile>", t("aiConfig.profileArgument"))
+    .action(async (profile: string) => {
+      try {
+        await useAiProfile(profile);
       } catch (err: any) {
         out.error(err.message);
         process.exit(1);

@@ -1,5 +1,4 @@
 import { Command } from "commander";
-import chalk from "chalk";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 import { runSweep } from "./run-sweep.js";

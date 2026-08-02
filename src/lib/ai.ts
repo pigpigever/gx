@@ -26,14 +26,22 @@ function isFreeProvider(value?: string): boolean {
   return AI_PROVIDERS.some((p) => p.value === value && p.free);
 }
 
-export function getAiConfig(): AiConfig | null {
+function isUsableAiConfig(config?: Partial<AiConfig>): config is AiConfig {
+  return !!config?.model && !!config.endpoint && (!!config.apiKey || isFreeProvider(config.provider));
+}
+
+export function getAiConfig(profileName?: string): AiConfig | null {
   const config = loadConfig();
-  // 优先读顶层 ai，fallback 到 commit.ai
-  if (config.ai) {
-    if (config.ai.apiKey || isFreeProvider(config.ai.provider)) {
-      return config.ai;
-    }
+
+  const selectedProfile = profileName || process.env.GX_AI_PROFILE || config.activeAiProfile;
+  if (selectedProfile) {
+    const profile = config.aiProfiles?.[selectedProfile];
+    if (isUsableAiConfig(profile)) return profile;
   }
+
+  // 优先读顶层 ai，fallback 到 commit.ai
+  if (isUsableAiConfig(config.ai)) return config.ai;
+
   if (config.commit?.ai) {
     if (config.commit.ai.apiKey || isFreeProvider(config.commit.ai.provider)) {
       return {

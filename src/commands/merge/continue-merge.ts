@@ -7,12 +7,14 @@ import {
   getConflictedFiles,
   isOnGxMergeBranch,
   allConflictsResolved,
+  getGxMergeMetadata,
 } from "@/lib/git.js";
 import { createPR } from "@/lib/github.js";
 import { generateBody, getPrTitle } from "@/lib/formatter.js";
-import { startSpinner, succeed, fail } from "@/lib/spinner.js";
+import { startSpinner, succeed } from "@/lib/spinner.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
+import { parseLegacyTempBranch } from "./temp-branch.js";
 
 export async function continueMerge(): Promise<void> {
   if (!isOnGxMergeBranch()) {
@@ -42,11 +44,8 @@ export async function continueMerge(): Promise<void> {
   await pushBranch(tempBranch);
   succeed(s, t("merge.pushed", { name: chalk.cyan(tempBranch) }));
 
-  const targetMatch = tempBranch.match(/merge\/.+-to-(.+)-\d{12}$/);
-  const targetBranch = targetMatch ? targetMatch[1] : "develop";
-  const targetHyphen = targetBranch.replace(/\//g, "-");
-  const sourceMatch = tempBranch.match(new RegExp(`merge/(.+)-to-${targetHyphen.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d{12}$`));
-  const sourceBranch = sourceMatch ? sourceMatch[1].replace(/-/g, "/") : "unknown";
+  const metadata = getGxMergeMetadata(tempBranch) ?? parseLegacyTempBranch(tempBranch);
+  const { sourceBranch, targetBranch } = metadata;
 
   s = startSpinner(t("merge.creatingPr"));
   const title = await getPrTitle(sourceBranch);

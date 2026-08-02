@@ -1,5 +1,4 @@
-import { promisify } from "node:util";
-import { exec as execCb } from "node:child_process";
+import { execFile } from "node:child_process";
 import chalk from "chalk";
 import {
   getGitContext,
@@ -14,10 +13,13 @@ import { startSpinner, succeed, fail } from "@/lib/spinner.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 
-const execAsync = promisify(execCb);
-
 async function rebaseAsync(branch: string): Promise<void> {
-  await execAsync(`git rebase origin/${branch}`);
+  await new Promise<void>((resolve, reject) => {
+    execFile("git", ["rebase", `origin/${branch}`], (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
 }
 
 export async function runSync(opts: any): Promise<void> {
