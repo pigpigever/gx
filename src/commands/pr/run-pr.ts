@@ -28,6 +28,24 @@ interface PRDraft {
   body: string;
 }
 
+interface PrOptions {
+  branch?: string;
+  all?: boolean;
+  targets?: string;
+  title?: string;
+  body?: string;
+  ai?: boolean;
+  aiProfile?: string;
+  allowUnpushed?: boolean;
+  draft?: boolean;
+  dryRun?: boolean;
+  yes?: boolean;
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 function printDryRunDrafts(sourceBranch: string, drafts: PRDraft[]): void {
   out.blank();
   console.log(chalk.bold.cyan(`${t("general.dryRunPrefix")} ${t("pr.dryRunWouldCreate")}`));
@@ -63,7 +81,7 @@ export function translatePrError(err: string, head: string, base: string): strin
   return err;
 }
 
-export async function runPr(opts: any): Promise<void> {
+export async function runPr(opts: PrOptions): Promise<void> {
   const ctx = getGitContext();
   let sourceBranch = opts.branch || ctx.currentBranch;
 
@@ -281,8 +299,8 @@ export async function runPr(opts: any): Promise<void> {
           }
           draftSpinner.start(t("pr.generatingBody", { target }));
         }
-      } catch (err: any) {
-        out.warning(`${t("pr.aiFallback")}: ${err.message}`);
+      } catch (err) {
+        out.warning(`${t("pr.aiFallback")}: ${errorMessage(err)}`);
         title = opts.title || await getPrTitle(sourceBranch);
         body = opts.body || await generateBody(sourceBranch, target);
       }
@@ -322,9 +340,9 @@ export async function runPr(opts: any): Promise<void> {
         draft: opts.draft || false,
       });
       return { target, status: "created", url: created.url, number: created.number, error: "" };
-    } catch (err: any) {
+    } catch (err) {
       const target = draft.target;
-      return { target, status: "error", url: "", number: null, error: translatePrError(err.message, sourceBranch, target) };
+      return { target, status: "error", url: "", number: null, error: translatePrError(errorMessage(err), sourceBranch, target) };
     }
   });
 

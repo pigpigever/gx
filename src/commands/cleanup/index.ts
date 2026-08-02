@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { t } from "@/lib/i18n.js";
-import * as out from "@/lib/output.js";
+import { commandAction } from "@/commands/shared/action.js";
 import { runCleanup } from "./run-cleanup.js";
 
 export function cleanupCommand(): Command {
@@ -9,9 +9,8 @@ export function cleanupCommand(): Command {
     .option("--dry-run", t("cleanup.optionDryRun"))
     .option("-y, --yes", t("cleanup.optionYes"))
     .option("--mine", t("cleanup.optionMine"))
-    .action(async (opts) => {
-      try { await runCleanup(opts); }
-      catch (err: any) { out.error(err.message); process.exit(1); }
-    });
+    .action(commandAction(async (opts) => {
+      await runCleanup(opts);
+    }));
   return cmd;
 }

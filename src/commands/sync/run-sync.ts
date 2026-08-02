@@ -13,6 +13,12 @@ import { startSpinner, succeed, fail } from "@/lib/spinner.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 
+interface SyncOptions {
+  from?: string;
+  rebase?: boolean;
+  yes?: boolean;
+}
+
 async function rebaseAsync(branch: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     execFile("git", ["rebase", `origin/${branch}`], (err) => {
@@ -22,7 +28,7 @@ async function rebaseAsync(branch: string): Promise<void> {
   });
 }
 
-export async function runSync(opts: any): Promise<void> {
+export async function runSync(opts: SyncOptions): Promise<void> {
   const ctx = getGitContext();
   const sourceBranch = ctx.currentBranch;
   const fromBranch = opts.from || getDefaultMergeTarget(ctx.owner, ctx.repo) || "develop";

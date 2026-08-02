@@ -30,6 +30,22 @@ function isUsableAiConfig(config?: Partial<AiConfig>): config is AiConfig {
   return !!config?.model && !!config.endpoint && (!!config.apiKey || isFreeProvider(config.provider));
 }
 
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readChatCompletionContent(data: unknown): string {
+  if (!isRecord(data) || !Array.isArray(data.choices)) return "";
+  const first = data.choices[0];
+  if (!isRecord(first) || !isRecord(first.message)) return "";
+  const content = first.message.content;
+  return typeof content === "string" ? content.trim() : "";
+}
+
 export function getAiConfig(profileName?: string): AiConfig | null {
   const config = loadConfig();
 
@@ -108,8 +124,8 @@ export async function callAiApi(
         max_tokens: 1500,
       }),
     });
-  } catch (err: any) {
-    throw new Error(`Network error: ${err.message}`);
+  } catch (err) {
+    throw new Error(`Network error: ${errorMessage(err)}`);
   }
 
   if (!res.ok) {
@@ -128,8 +144,8 @@ export async function callAiApi(
     throw new Error(`API ${res.status}: ${body.slice(0, 200)}`);
   }
 
-  const data = await res.json() as any;
-  const text = data.choices?.[0]?.message?.content?.trim();
+  const data: unknown = await res.json();
+  const text = readChatCompletionContent(data);
   if (!text) throw new Error("Empty response from AI");
 
   return text;
@@ -145,7 +161,7 @@ export async function testAiConnection(
   try {
     const reply = await callAiApi(endpoint, apiKey, model, "Say 'Hello' in one word.");
     return { success: true, message: reply };
-  } catch (err: any) {
-    return { success: false, message: err.message };
+  } catch (err) {
+    return { success: false, message: errorMessage(err) };
   }
 }

@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { t } from "@/lib/i18n.js";
-import * as out from "@/lib/output.js";
+import { commandAction } from "@/commands/shared/action.js";
 import { runSync } from "./run-sync.js";
 
 export function syncCommand(): Command {
@@ -9,9 +9,8 @@ export function syncCommand(): Command {
     .option("--from <branch>", t("sync.optionFrom"))
     .option("--rebase", t("sync.optionRebase"))
     .option("-y, --yes", t("sync.optionYes"))
-    .action(async (opts) => {
-      try { await runSync(opts); }
-      catch (err: any) { out.error(err.message); process.exit(1); }
-    });
+    .action(commandAction(async (opts) => {
+      await runSync(opts);
+    }));
   return cmd;
 }

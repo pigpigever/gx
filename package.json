@@ -15,9 +15,10 @@
     "dev": "tsx src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "tsc --noEmit && oxlint src/",
-    "lint:ox": "oxlint src/",
+    "lint": "pnpm run lint:tsc && pnpm run lint:test && pnpm run lint:ox",
+    "lint:ox": "oxlint src tests scripts vitest.config.ts tsup.config.ts --vitest-plugin",
     "lint:tsc": "tsc --noEmit",
+    "lint:test": "tsc --noEmit -p tsconfig.test.json",
     "check:version": "node scripts/check-version.mjs",
     "verify": "pnpm run lint && pnpm run build && pnpm run test",
     "release:patch": "pnpm version patch && git push && git push --tags && pnpm publish",
@@ -39,7 +40,8 @@
     "chalk": "^5.4.1",
     "commander": "^13.1.0",
     "ora": "^9.4.1",
-    "yaml": "^2.7.0"
+    "yaml": "^2.7.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",

@@ -3,6 +3,32 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PRCreateOptions, PROverview } from "../types.js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringValue(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function numberValue(value: unknown, fallback = 0): number {
+  return typeof value === "number" ? value : fallback;
+}
+
+function booleanValue(value: unknown, fallback = false): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function errorText(err: unknown): string {
+  if (isRecord(err)) {
+    const stderr = err.stderr;
+    const message = err.message;
+    if (typeof stderr === "string" && stderr) return stderr;
+    if (typeof message === "string" && message) return message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 function ghAsync(args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("gh", args, {
@@ -101,9 +127,12 @@ export async function checkExistingPR(
 
     if (!json || json === "[]") return null;
 
-    const parsed = JSON.parse(json);
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return null;
     if (parsed.length > 0) {
-      return { number: parsed[0].number, url: parsed[0].url };
+      const pr = parsed[0];
+      if (!isRecord(pr)) return null;
+      return { number: numberValue(pr.number), url: stringValue(pr.url) };
     }
     return null;
   } catch {
@@ -177,14 +206,14 @@ export async function createPR(opts: PRCreateOptions): Promise<CreatedPR> {
     const number = numMatch ? parseInt(numMatch[1], 10) : 0;
 
     return { url: output, number };
-  } catch (err: any) {
+  } catch (err) {
     const token = getAuthToken();
     if (token) {
       const result = await createPRRestAsync(opts, token);
       if (result) return result;
     }
 
-    const raw = err?.stderr || err?.message || String(err);
+    const raw = errorText(err);
     const parsed = parseGhPrError(raw, head, base);
     throw new Error(parsed);
   }
@@ -209,9 +238,9 @@ async function createPRRestAsync(opts: PRCreateOptions, token: string): Promise<
     });
 
     if (!res.ok) return null;
-    const data = await res.json() as any;
-    if (data.html_url) {
-      return { url: data.html_url, number: data.number };
+    const data: unknown = await res.json();
+    if (isRecord(data) && typeof data.html_url === "string") {
+      return { url: data.html_url, number: numberValue(data.number) };
     }
     return null;
   } catch {
@@ -236,18 +265,9 @@ export async function listOpenPRs(
 
     if (!json || json === "[]") return [];
 
-    const raw = JSON.parse(json);
-    return raw.map((pr: any) => ({
-      number: pr.number,
-      title: pr.title,
-      head: pr.headRefName,
-      base: pr.baseRefName,
-      state: pr.state,
-      url: pr.url,
-      ciStatus: parseCIStatus(pr.statusCheckRollup),
-      author: pr.author?.login || "unknown",
-      draft: pr.isDraft || false,
-    }));
+    const raw: unknown = JSON.parse(json);
+    if (!Array.isArray(raw)) return [];
+    return raw.map(parseGhPrOverview).filter((pr): pr is PROverview => pr !== null);
   } catch {
     const token = getAuthToken();
     if (token) return await listOpenPRsRestAsync(owner, repo, token);
@@ -269,36 +289,65 @@ async function listOpenPRsRestAsync(
     });
 
     if (!res.ok) return [];
-    const data = await res.json() as any;
+    const data: unknown = await res.json();
     if (!Array.isArray(data)) return [];
 
-    return data.map((pr: any) => ({
-      number: pr.number,
-      title: pr.title,
-      head: pr.head?.ref || pr.head?.label?.split(":")[1] || "",
-      base: pr.base?.ref || "",
-      state: pr.state,
-      url: pr.html_url,
-      ciStatus: "unknown" as const,
-      author: pr.user?.login || "unknown",
-      draft: pr.draft || false,
-    }));
+    return data.map(parseRestPrOverview).filter((pr): pr is PROverview => pr !== null);
   } catch {
     return [];
   }
 }
 
-function parseCIStatus(
-  rollup: any
-): PROverview["ciStatus"] {
-  if (!rollup || rollup.length === 0) return "unknown";
+function parseGhPrOverview(value: unknown): PROverview | null {
+  if (!isRecord(value)) return null;
+  const author = isRecord(value.author) ? stringValue(value.author.login, "unknown") : "unknown";
+  return {
+    number: numberValue(value.number),
+    title: stringValue(value.title),
+    head: stringValue(value.headRefName),
+    base: stringValue(value.baseRefName),
+    state: stringValue(value.state),
+    url: stringValue(value.url),
+    ciStatus: parseCIStatus(value.statusCheckRollup),
+    author,
+    draft: booleanValue(value.isDraft),
+  };
+}
 
-  const allPassed = rollup.every((c: any) => c.conclusion === "SUCCESS");
-  const anyFailed = rollup.some(
-    (c: any) => c.conclusion === "FAILURE" || c.conclusion === "CANCELLED"
+function parseRestPrOverview(value: unknown): PROverview | null {
+  if (!isRecord(value)) return null;
+  const head = isRecord(value.head) ? stringValue(value.head.ref) || restLabelBranch(value.head.label) : "";
+  const base = isRecord(value.base) ? stringValue(value.base.ref) : "";
+  const author = isRecord(value.user) ? stringValue(value.user.login, "unknown") : "unknown";
+
+  return {
+    number: numberValue(value.number),
+    title: stringValue(value.title),
+    head,
+    base,
+    state: stringValue(value.state),
+    url: stringValue(value.html_url),
+    ciStatus: "unknown",
+    author,
+    draft: booleanValue(value.draft),
+  };
+}
+
+function restLabelBranch(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.split(":")[1] ?? "";
+}
+
+function parseCIStatus(rollup: unknown): PROverview["ciStatus"] {
+  if (!Array.isArray(rollup) || rollup.length === 0) return "unknown";
+
+  const checks = rollup.filter(isRecord);
+  const allPassed = checks.length > 0 && checks.every((c) => c.conclusion === "SUCCESS");
+  const anyFailed = checks.some(
+    (c) => c.conclusion === "FAILURE" || c.conclusion === "CANCELLED"
   );
-  const anyPending = rollup.some(
-    (c: any) => c.status === "IN_PROGRESS" || c.status === "QUEUED"
+  const anyPending = checks.some(
+    (c) => c.status === "IN_PROGRESS" || c.status === "QUEUED"
   );
 
   if (anyFailed) return "failing";
@@ -316,8 +365,8 @@ export async function checkPRConflicts(owner: string, repo: string, number: numb
       "--repo", `${owner}/${repo}`,
       "--json", "mergeable",
     ]);
-    const data = JSON.parse(json);
-    return data.mergeable === "CONFLICTING";
+    const data: unknown = JSON.parse(json);
+    return isRecord(data) && data.mergeable === "CONFLICTING";
   } catch {
     return false;
   }
@@ -341,8 +390,20 @@ export async function getPRsForBranch(owner: string, repo: string, head: string)
       "--json", "number,title,state,url",
     ]);
     if (!json || json === "[]") return [];
-    return JSON.parse(json) as BranchPRInfo[];
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(parseBranchPRInfo).filter((pr): pr is BranchPRInfo => pr !== null);
   } catch {
     return [];
   }
+}
+
+function parseBranchPRInfo(value: unknown): BranchPRInfo | null {
+  if (!isRecord(value)) return null;
+  return {
+    number: numberValue(value.number),
+    title: stringValue(value.title),
+    state: stringValue(value.state),
+    url: stringValue(value.url),
+  };
 }

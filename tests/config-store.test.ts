@@ -1,12 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, statSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 // Module-level constants in config-store read HOME at import time,
 // so we must set HOME before import and reset modules between tests.
-
-const originalHome = process.env.HOME;
 
 describe("config-store", () => {
   let configDir: string;
@@ -15,6 +13,12 @@ describe("config-store", () => {
     vi.stubEnv("HOME", dir);
     delete process.env.XDG_CONFIG_HOME;
     return await import("../src/lib/config-store.js");
+  }
+
+  function configPath(): string {
+    const dir = join(configDir, ".config", "gx");
+    mkdirSync(dir, { recursive: true });
+    return join(dir, "config.yaml");
   }
 
   beforeEach(() => {
@@ -44,6 +48,39 @@ describe("config-store", () => {
     const reloaded = store.loadConfig();
     expect(reloaded.language).toBe("zh");
     expect(reloaded.repos["test/repo"]?.targets).toEqual(["main", "develop"]);
+  });
+
+  it("writes config with owner-only permissions", async () => {
+    const store = await initStore(configDir);
+    store.saveConfig(store.loadConfig());
+
+    const mode = statSync(join(configDir, ".config", "gx", "config.yaml")).mode & 0o777;
+    expect(mode).toBe(0o600);
+  });
+
+  it("throws for invalid YAML instead of resetting config silently", async () => {
+    const store = await initStore(configDir);
+    writeFileSync(configPath(), "repos: [");
+
+    expect(() => store.loadConfig()).toThrow("Failed to load gx config");
+  });
+
+  it("throws for invalid PR template sections", async () => {
+    const store = await initStore(configDir);
+    writeFileSync(
+      configPath(),
+      [
+        "version: 1",
+        "repos: {}",
+        "pr:",
+        "  template:",
+        "    sections:",
+        "      - summary",
+        "      - unsupported",
+      ].join("\n")
+    );
+
+    expect(() => store.loadConfig()).toThrow("unsupported sections: unsupported");
   });
 
   it("addTarget creates repo entry and adds target", async () => {

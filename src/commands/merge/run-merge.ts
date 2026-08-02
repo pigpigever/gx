@@ -16,7 +16,13 @@ import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 import { createTempBranchName } from "./temp-branch.js";
 
-export async function runMerge(opts: any): Promise<void> {
+interface MergeOptions {
+  source?: string;
+  into?: string;
+  dryRun?: boolean;
+}
+
+export async function runMerge(opts: MergeOptions): Promise<void> {
   // ── Pre-flight ──
   if (isMergeInProgress()) {
     throw new Error(t("merge.inProgress"));

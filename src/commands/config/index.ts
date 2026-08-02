@@ -14,6 +14,7 @@ import {
 import { promptForConfig } from "@/lib/interactor.js";
 import { switchLanguage, t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
+import { commandAction } from "@/commands/shared/action.js";
 import { listAiProfiles, runAiConfig, useAiProfile } from "./ai.js";
 import type { PrTemplateSection } from "@/types.js";
 
@@ -50,109 +51,84 @@ export function configCommand(): Command {
     .command("add")
     .description(t("config.addDesc"))
     .argument("<branch>", "Target branch name")
-    .action(async (branch: string) => {
-      try {
-        const ctx = getGitContext();
-        addTarget(ctx.owner, ctx.repo, branch);
-        out.success(t("config.added", { branch, repo: `${ctx.owner}/${ctx.repo}` }));
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
-      }
-    });
+    .action(commandAction(async (branch: string) => {
+      const ctx = getGitContext();
+      addTarget(ctx.owner, ctx.repo, branch);
+      out.success(t("config.added", { branch, repo: `${ctx.owner}/${ctx.repo}` }));
+    }));
 
   cmd
     .command("remove")
     .description(t("config.removeDesc"))
     .argument("<branch>", "Target branch name")
-    .action(async (branch: string) => {
-      try {
-        const ctx = getGitContext();
-        removeTarget(ctx.owner, ctx.repo, branch);
-        out.success(t("config.removed", { branch, repo: `${ctx.owner}/${ctx.repo}` }));
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
-      }
-    });
+    .action(commandAction(async (branch: string) => {
+      const ctx = getGitContext();
+      removeTarget(ctx.owner, ctx.repo, branch);
+      out.success(t("config.removed", { branch, repo: `${ctx.owner}/${ctx.repo}` }));
+    }));
 
   cmd
     .command("list")
     .description(t("config.listDesc"))
-    .action(async () => {
-      try {
-        const ctx = getGitContext();
-        const targets = getRepoTargets(ctx.owner, ctx.repo);
+    .action(commandAction(async () => {
+      const ctx = getGitContext();
+      const targets = getRepoTargets(ctx.owner, ctx.repo);
 
-        out.printContext(ctx.owner, ctx.repo, ctx.currentBranch);
+      out.printContext(ctx.owner, ctx.repo, ctx.currentBranch);
 
-        if (targets.length === 0) {
-          console.log(chalk.dim(`\n  ${t("config.noTargets")}`));
-          console.log(chalk.dim(`  ${t("config.configPath", { path: getConfigPath() })}`));
-          console.log(chalk.dim(`  ${t("config.configHint")}`));
-        } else {
-          console.log(chalk.bold(`\n  ${t("config.targetsHeader")}`));
-          for (const branch of targets) {
-            console.log(`    ${chalk.green("•")} ${branch}`);
-          }
-          console.log(chalk.dim(`\n  ${t("config.configPath", { path: getConfigPath() })}`));
+      if (targets.length === 0) {
+        console.log(chalk.dim(`\n  ${t("config.noTargets")}`));
+        console.log(chalk.dim(`  ${t("config.configPath", { path: getConfigPath() })}`));
+        console.log(chalk.dim(`  ${t("config.configHint")}`));
+      } else {
+        console.log(chalk.bold(`\n  ${t("config.targetsHeader")}`));
+        for (const branch of targets) {
+          console.log(`    ${chalk.green("•")} ${branch}`);
         }
-        out.blank();
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
+        console.log(chalk.dim(`\n  ${t("config.configPath", { path: getConfigPath() })}`));
       }
-    });
+      out.blank();
+    }));
 
   cmd
     .command("init")
     .description(t("config.initDesc"))
-    .action(async () => {
-      try {
-        const ctx = getGitContext();
-        const remoteBranches = getRemoteBranches();
+    .action(commandAction(async () => {
+      const ctx = getGitContext();
+      const remoteBranches = getRemoteBranches();
 
-        out.printContext(ctx.owner, ctx.repo, ctx.currentBranch);
-        out.blank();
+      out.printContext(ctx.owner, ctx.repo, ctx.currentBranch);
+      out.blank();
 
-        console.log(
-          chalk.dim(t("config.detecting"))
-        );
-        out.blank();
+      console.log(
+        chalk.dim(t("config.detecting"))
+      );
+      out.blank();
 
-        const selected = await promptForConfig(remoteBranches);
+      const selected = await promptForConfig(remoteBranches);
 
-        if (selected.length === 0) {
-          console.log(chalk.yellow(t("config.noInitTargets")));
-          return;
-        }
-
-        setTargets(ctx.owner, ctx.repo, selected);
-        out.blank();
-        out.success(t("config.saved", { count: selected.length, repo: `${ctx.owner}/${ctx.repo}` }));
-        console.log(
-          chalk.dim(t("config.configPath", { path: getConfigPath() }))
-        );
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
+      if (selected.length === 0) {
+        console.log(chalk.yellow(t("config.noInitTargets")));
+        return;
       }
-    });
+
+      setTargets(ctx.owner, ctx.repo, selected);
+      out.blank();
+      out.success(t("config.saved", { count: selected.length, repo: `${ctx.owner}/${ctx.repo}` }));
+      console.log(
+        chalk.dim(t("config.configPath", { path: getConfigPath() }))
+      );
+    }));
 
   cmd
     .command("set-lang")
     .description(t("config.setLangDesc"))
     .argument("<lang>", "Language code (e.g. en)")
-    .action(async (lang: string) => {
-      try {
-        setLanguage(lang);
-        await switchLanguage(lang);
-        out.success(t("config.langSet", { lang }));
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
-      }
-    });
+    .action(commandAction(async (lang: string) => {
+      setLanguage(lang);
+      await switchLanguage(lang);
+      out.success(t("config.langSet", { lang }));
+    }));
 
   cmd
     .command("pr-template")
@@ -160,72 +136,52 @@ export function configCommand(): Command {
     .option("--sections <list>", t("config.prTemplateSectionsOption"))
     .option("--hashes", t("config.prTemplateHashesOption"))
     .option("--no-hashes", t("config.prTemplateNoHashesOption"))
-    .action(async (opts, command: Command) => {
-      try {
-        const hasSections = typeof opts.sections === "string";
-        const hasHashes = command.getOptionValueSource("hashes") !== "default";
+    .action(commandAction(async (opts, command: Command) => {
+      const hasSections = typeof opts.sections === "string";
+      const hasHashes = command.getOptionValueSource("hashes") !== "default";
 
-        if (!hasSections && !hasHashes) {
-          printPrTemplateConfig();
-          return;
-        }
-
-        const config = loadConfig();
-        const current = config.pr?.template ?? {};
-        config.pr = {
-          ...config.pr,
-          template: {
-            ...current,
-            ...(hasSections ? { sections: parsePrTemplateSections(opts.sections) } : {}),
-            ...(hasHashes ? { includeCommitHashes: opts.hashes } : {}),
-          },
-        };
-        saveConfig(config);
-        out.success(t("config.prTemplateSaved"));
+      if (!hasSections && !hasHashes) {
         printPrTemplateConfig();
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
+        return;
       }
-    });
+
+      const config = loadConfig();
+      const current = config.pr?.template ?? {};
+      config.pr = {
+        ...config.pr,
+        template: {
+          ...current,
+          ...(hasSections ? { sections: parsePrTemplateSections(opts.sections) } : {}),
+          ...(hasHashes ? { includeCommitHashes: opts.hashes } : {}),
+        },
+      };
+      saveConfig(config);
+      out.success(t("config.prTemplateSaved"));
+      printPrTemplateConfig();
+    }));
 
   const ai = cmd
     .command("ai")
     .description(t("config.aiDesc"))
     .argument("[profile]", t("aiConfig.profileArgument"))
-    .action(async (profile?: string) => {
-      try {
-        await runAiConfig(profile);
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
-      }
-    });
+    .action(commandAction(async (profile?: string) => {
+      await runAiConfig(profile);
+    }));
 
   ai
     .command("list")
     .description(t("aiConfig.listDesc"))
-    .action(async () => {
-      try {
-        await listAiProfiles();
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
-      }
-    });
+    .action(commandAction(async () => {
+      await listAiProfiles();
+    }));
 
   ai
     .command("use")
     .description(t("aiConfig.useDesc"))
     .argument("<profile>", t("aiConfig.profileArgument"))
-    .action(async (profile: string) => {
-      try {
-        await useAiProfile(profile);
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
-      }
-    });
+    .action(commandAction(async (profile: string) => {
+      await useAiProfile(profile);
+    }));
 
   return cmd;
 }

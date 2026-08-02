@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { t } from "@/lib/i18n.js";
-import * as out from "@/lib/output.js";
+import { commandAction } from "@/commands/shared/action.js";
 import { runSweep } from "./run-sweep.js";
 
 export function sweepCommand(): Command {
@@ -9,9 +9,8 @@ export function sweepCommand(): Command {
     .option("--dry-run", t("sweep.optionDryRun"))
     .option("-y, --yes", t("sweep.optionYes"))
     .option("--mine", t("sweep.optionMine"))
-    .action(async (opts) => {
-      try { await runSweep(opts); }
-      catch (err: any) { out.error(err.message); process.exit(1); }
-    });
+    .action(commandAction(async (opts) => {
+      await runSweep(opts);
+    }));
   return cmd;
 }

@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { t } from "@/lib/i18n.js";
-import * as out from "@/lib/output.js";
+import { commandAction } from "@/commands/shared/action.js";
 import { runPr } from "./run-pr.js";
 
 export function prCommand(): Command {
@@ -18,14 +18,9 @@ export function prCommand(): Command {
     .option("--draft", t("pr.optionDraft"))
     .option("--dry-run", t("pr.optionDryRun"))
     .option("-y, --yes", t("pr.optionYes"))
-    .action(async (opts) => {
-      try {
-        await runPr(opts);
-      } catch (err: any) {
-        out.error(err.message);
-        process.exit(1);
-      }
-    });
+    .action(commandAction(async (opts) => {
+      await runPr(opts);
+    }));
 
   return cmd;
 }

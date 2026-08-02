@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // ── Mocks (use vi.hoisted so they survive vi.mock hoisting) ──
 
@@ -10,12 +10,12 @@ const {
   mockCallAiApi,
   mockLoadConfig,
 } = vi.hoisted(() => ({
-  mockGetDiff: vi.fn(),
-  mockGetUniqueCommits: vi.fn(),
-  mockGetLatestCommitMessage: vi.fn(),
-  mockGetAiConfig: vi.fn(),
-  mockCallAiApi: vi.fn(),
-  mockLoadConfig: vi.fn(),
+  mockGetDiff: vi.fn<(source: string, target: string) => Promise<string>>(),
+  mockGetUniqueCommits: vi.fn<(source: string, target: string) => Promise<string[]>>(),
+  mockGetLatestCommitMessage: vi.fn<(branch: string) => Promise<string | null>>(),
+  mockGetAiConfig: vi.fn<() => { provider?: string; model: string; endpoint: string; apiKey: string } | null>(),
+  mockCallAiApi: vi.fn<(endpoint: string, apiKey: string, model: string, prompt: string) => Promise<string>>(),
+  mockLoadConfig: vi.fn<() => unknown>(),
 }));
 
 vi.mock("../src/lib/git.js", () => ({
@@ -367,7 +367,7 @@ index abc1234..def5678 100644
     const result = await generatePrContentWithAI("feat/logout", "main");
 
     const lower = result.title.toLowerCase();
-    const isConventional = /^(feat|fix|chore|refactor|docs|test|perf|ci|build|style|revert)[\(:]/.test(lower);
+    const isConventional = /^(feat|fix|chore|refactor|docs|test|perf|ci|build|style|revert)[(:]/.test(lower);
     const mentionsLogout = lower.includes("logout") || lower.includes("auth");
     // big-pickle may not always follow conventional commit format strictly
     expect(isConventional || mentionsLogout || result.title.length > 0).toBe(true);

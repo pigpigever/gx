@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 // ── Mocks (use vi.hoisted so they survive vi.mock hoisting) ──
 
 const { mockLoadConfig } = vi.hoisted(() => ({
-  mockLoadConfig: vi.fn(),
+  mockLoadConfig: vi.fn<() => unknown>(),
 }));
 
 vi.mock("../src/lib/config-store.js", () => ({

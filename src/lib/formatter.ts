@@ -83,12 +83,15 @@ const SECTION_TITLES: Record<PrTemplateSection, string> = {
   source: "Source",
 };
 
-function getPrTemplate(): Required<PrTemplateConfig> {
-  const template = loadConfig().pr?.template;
+function getPrTemplate(template = loadConfig().pr?.template): Required<PrTemplateConfig> {
   return {
     sections: template?.sections?.length ? template.sections : DEFAULT_TEMPLATE.sections,
     includeCommitHashes: template?.includeCommitHashes ?? DEFAULT_TEMPLATE.includeCommitHashes,
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function commitLine(commit: ParsedCommit, includeHash: boolean): string {
@@ -110,10 +113,11 @@ function sectionTitle(section: PrTemplateSection): string {
 
 export async function generateBody(
   sourceBranch: string,
-  targetBranch: string
+  targetBranch: string,
+  prTemplate?: PrTemplateConfig
 ): Promise<string> {
   const rawCommits = await getUniqueCommits(sourceBranch, targetBranch);
-  const template = getPrTemplate();
+  const template = getPrTemplate(prTemplate);
 
   const commits = rawCommits.map(parseCommit);
   const features = commits.filter((c) => isFeature(c.type));
@@ -166,7 +170,8 @@ export async function generateBody(
 export async function generatePrContentWithAI(
   sourceBranch: string,
   targetBranch: string,
-  aiConfigOverride?: ReturnType<typeof getAiConfig>
+  aiConfigOverride?: ReturnType<typeof getAiConfig>,
+  prTemplate?: PrTemplateConfig
 ): Promise<{ title: string; body: string }> {
   const aiConfig = aiConfigOverride ?? getAiConfig();
   if (!aiConfig) {
@@ -180,7 +185,7 @@ export async function generatePrContentWithAI(
 
   const truncatedDiff = diff.length > 8000 ? diff.slice(0, 8000) + "\n... (truncated)" : diff;
   const commitLog = commits.join("\n");
-  const template = getPrTemplate();
+  const template = getPrTemplate(prTemplate);
   const sectionNames = template.sections.map((section) => SECTION_TITLES[section]).join(", ");
 
   const prompt = [
@@ -216,9 +221,15 @@ export async function generatePrContentWithAI(
     throw new Error("Failed to parse AI response as JSON");
   }
 
-  const parsed = JSON.parse(jsonMatch[0]);
+  const parsed: unknown = JSON.parse(jsonMatch[0]);
+  if (!isRecord(parsed)) {
+    throw new Error("Failed to parse AI response as a PR content object");
+  }
+
+  const parsedTitle = parsed.title;
+  const parsedBody = parsed.body;
   return {
-    title: parsed.title || `${sourceBranch} → ${targetBranch}`,
-    body: parsed.body || "",
+    title: typeof parsedTitle === "string" && parsedTitle.trim() ? parsedTitle : `${sourceBranch} → ${targetBranch}`,
+    body: typeof parsedBody === "string" ? parsedBody : "",
   };
 }
