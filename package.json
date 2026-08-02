@@ -1,6 +1,6 @@
 {
   "name": "gx",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Git Extended — batch PR creation, safe merge, and git workflow automation",
   "type": "module",
   "packageManager": "pnpm@11.15.1",
