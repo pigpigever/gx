@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   version-tag:
-    if: ${{ github.event.head_commit == null || !startsWith(github.event.head_commit.message, 'chore: release v') }}
+    if: "${{ github.event.head_commit == null || !startsWith(github.event.head_commit.message, 'chore: release v') }}"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
