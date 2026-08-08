@@ -48,7 +48,7 @@ export async function finalizeMergeToTarget(
   succeed(spinner, t("merge.fetched", { branch: targetBranch }));
 
   // Target already contains everything the temp branch brings — nothing to merge.
-  if (isAncestor(tempBranch, `origin/${targetBranch}`)) {
+  if (await isAncestor(tempBranch, `origin/${targetBranch}`)) {
     out.blank();
     out.warning(t("merge.alreadyInTarget", { target: targetBranch }));
     out.info(t("merge.cleaningTemp", { name: tempBranch }));

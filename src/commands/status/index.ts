@@ -10,7 +10,7 @@ export function statusCommand(): Command {
   const cmd = new Command("status")
     .description(t("status.description"))
     .action(commandAction(async () => {
-      const ctx = getGitContext();
+      const ctx = await getGitContext();
       out.printContext(ctx.owner, ctx.repo, ctx.currentBranch);
       out.blank();
 
@@ -23,11 +23,11 @@ export function statusCommand(): Command {
         for (const pr of prs) {
           if (pr.head === ctx.currentBranch) pr.author = "me";
         }
-        out.printStatus(prs, isMergeInProgress());
+        out.printStatus(prs, await isMergeInProgress());
       }
 
-      if (isMergeInProgress()) {
-        if (isOnGxMergeBranch()) {
+      if (await isMergeInProgress()) {
+        if (await isOnGxMergeBranch()) {
           out.warning(t("status.mergeInProgressOn", { branch: ctx.currentBranch }));
           console.log(`   ${t("status.mergeContinueHint")}`);
         } else {

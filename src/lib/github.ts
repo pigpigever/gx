@@ -1,4 +1,4 @@
-import { execFileSync, execFile } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PRCreateOptions, PROverview } from "../types.js";
@@ -47,13 +47,10 @@ function ghAsync(args: string[]): Promise<string> {
 
 // ── Auth ──
 
-export function getAuthToken(): string | null {
+export async function getAuthToken(): Promise<string | null> {
   // 1. gh CLI token
   try {
-    const token = execFileSync("gh", ["auth", "token"], {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
+    const token = await ghAsync(["auth", "token"]);
     if (token) return token;
   } catch {
     // gh not available or not logged in
@@ -84,9 +81,9 @@ export function getAuthToken(): string | null {
   return null;
 }
 
-export function isGhInstalled(): boolean {
+export async function isGhInstalled(): Promise<boolean> {
   try {
-    execFileSync("gh", ["--version"], { stdio: "pipe" });
+    await ghAsync(["--version"]);
     return true;
   } catch {
     return false;
@@ -98,7 +95,7 @@ export async function isGhAuthenticated(): Promise<boolean> {
     await ghAsync(["auth", "status"]);
     return true;
   } catch {
-    return getAuthToken() !== null;
+    return (await getAuthToken()) !== null;
   }
 }
 
@@ -207,7 +204,7 @@ export async function createPR(opts: PRCreateOptions): Promise<CreatedPR> {
 
     return { url: output, number };
   } catch (err) {
-    const token = getAuthToken();
+    const token = await getAuthToken();
     if (token) {
       const result = await createPRRestAsync(opts, token);
       if (result) return result;
@@ -269,7 +266,7 @@ export async function listOpenPRs(
     if (!Array.isArray(raw)) return [];
     return raw.map(parseGhPrOverview).filter((pr): pr is PROverview => pr !== null);
   } catch {
-    const token = getAuthToken();
+    const token = await getAuthToken();
     if (token) return await listOpenPRsRestAsync(owner, repo, token);
     return [];
   }

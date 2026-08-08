@@ -64,13 +64,13 @@ describe("git helpers", () => {
   it("reads and writes gx merge metadata", async () => {
     await setGxMergeMetadata("merge/feat-auth-to-main-202607231234", "feat/to-do-list", "release/2.0");
 
-    expect(getGxMergeMetadata("merge/feat-auth-to-main-202607231234")).toEqual({
+    expect(await getGxMergeMetadata("merge/feat-auth-to-main-202607231234")).toEqual({
       sourceBranch: "feat/to-do-list",
       targetBranch: "release/2.0",
     });
   });
 
-  it("matches merged branches exactly during cleanup scans", () => {
+  it("matches merged branches exactly during cleanup scans", async () => {
     git(["checkout", "-b", "fix/a"]);
     commitFile("a.txt", "a\n", "fix: a");
 
@@ -82,8 +82,24 @@ describe("git helpers", () => {
     git(["merge", "fix/abc", "--no-edit"]);
     git(["push", "origin", "main"]);
 
-    const branchNames = getMergedBranches(["main"]).map((b) => b.name);
+    const branches = await getMergedBranches(["main"]);
+    const branchNames = branches.map((b) => b.name);
     expect(branchNames).toContain("fix/abc");
     expect(branchNames).not.toContain("fix/a");
+    // fix/abc was never pushed to the remote, so batched ls-remote must mark it local-only
+    expect(branches.find((b) => b.name === "fix/abc")?.isRemote).toBe(false);
+  });
+
+  it("marks pushed branches as remote via one batched ls-remote", async () => {
+    git(["checkout", "-b", "fix/pushed"]);
+    commitFile("pushed.txt", "pushed\n", "fix: pushed");
+    git(["push", "-u", "origin", "fix/pushed"]);
+
+    git(["checkout", "main"]);
+    git(["merge", "fix/pushed", "--no-edit"]);
+    git(["push", "origin", "main"]);
+
+    const branches = await getMergedBranches(["main"]);
+    expect(branches.find((b) => b.name === "fix/pushed")?.isRemote).toBe(true);
   });
 });

@@ -1,14 +1,6 @@
-import { execFileSync, execFile } from "node:child_process";
+import { execFile } from "node:child_process";
 
 // ── helpers ──
-
-function git(args: string[]): string {
-  try {
-    return execFileSync("git", args, { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }).trim();
-  } catch {
-    return "";
-  }
-}
 
 function gitAsync(args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -17,6 +9,14 @@ function gitAsync(args: string[]): Promise<string> {
       else resolve(stdout.trim());
     });
   });
+}
+
+async function git(args: string[]): Promise<string> {
+  try {
+    return await gitAsync(args);
+  } catch {
+    return "";
+  }
 }
 
 // ── Types ──
@@ -116,22 +116,22 @@ export function inferTypeFromFiles(files: string[]): CommitType {
 
 // ── Main analysis ──
 
-export function analyzeStaged(): StagedAnalysis {
-  const files = git(["diff", "--staged", "--name-only"])
+export async function analyzeStaged(): Promise<StagedAnalysis> {
+  const files = (await git(["diff", "--staged", "--name-only"]))
     .split("\n")
     .filter(Boolean);
 
   // Count new/modified/deleted by whether file exists in HEAD
   let newFiles = 0, modFiles = 0, delFiles = 0;
   for (const file of files) {
-    const staged = git(["diff", "--staged", "--name-only", "--diff-filter=A", "--", file]);
-    const deleted = git(["diff", "--staged", "--name-only", "--diff-filter=D", "--", file]);
+    const staged = await git(["diff", "--staged", "--name-only", "--diff-filter=A", "--", file]);
+    const deleted = await git(["diff", "--staged", "--name-only", "--diff-filter=D", "--", file]);
     if (deleted) delFiles++;
     else if (staged) newFiles++;
     else modFiles++;
   }
 
-  const branchHint = inferTypeFromBranch(git(["branch", "--show-current"]));
+  const branchHint = inferTypeFromBranch(await git(["branch", "--show-current"]));
   const fileType = inferTypeFromFiles(files);
   const suggestedScope = inferScope(files);
   const suggestedType = branchHint ?? fileType;
@@ -147,12 +147,12 @@ export function analyzeStaged(): StagedAnalysis {
   };
 }
 
-export function hasStagedChanges(): boolean {
-  return git(["diff", "--staged", "--name-only"]) !== "";
+export async function hasStagedChanges(): Promise<boolean> {
+  return (await git(["diff", "--staged", "--name-only"])) !== "";
 }
 
-export function getStagedDiff(): string {
-  return git(["diff", "--staged"]);
+export async function getStagedDiff(): Promise<string> {
+  return await git(["diff", "--staged"]);
 }
 
 // ── Commit ──

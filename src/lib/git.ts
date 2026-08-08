@@ -1,20 +1,10 @@
-import { execFileSync, execFile } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import type { GitContext, BranchToClean } from "../types.js";
 
 // ── helpers ──
-
-function git(args: string[], cwd?: string): string {
-  try {
-    return execFileSync("git", args, {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-      cwd,
-    }).trim();
-  } catch {
-    return "";
-  }
-}
+// NOTE: 本项目约定所有 git 子进程调用一律异步（禁止 execFileSync），
+// 避免阻塞主线程导致 ora spinner 动画冻结。详见 docs/engineering-practices.md。
 
 function gitAsync(args: string[], cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -29,20 +19,26 @@ function gitAsync(args: string[], cwd?: string): Promise<string> {
   });
 }
 
-function gitOrThrow(args: string[], cwd?: string): string {
-  return execFileSync("git", args, {
-    encoding: "utf-8",
-    stdio: ["pipe", "pipe", "pipe"],
-    cwd,
-  }).trim();
+/** 静默版异步 git：失败返回 ""，不抛错。 */
+async function git(args: string[], cwd?: string): Promise<string> {
+  try {
+    return await gitAsync(args, cwd);
+  } catch {
+    return "";
+  }
+}
+
+/** 失败即抛错的异步 git。 */
+async function gitOrThrow(args: string[], cwd?: string): Promise<string> {
+  return gitAsync(args, cwd);
 }
 
 // ── Git context ──
 
-export function getGitContext(): GitContext {
-  const rootDir = gitOrThrow(["rev-parse", "--show-toplevel"]);
-  const currentBranch = gitOrThrow(["branch", "--show-current"]);
-  const remoteUrl = gitOrThrow(["remote", "get-url", "origin"]);
+export async function getGitContext(): Promise<GitContext> {
+  const rootDir = await gitOrThrow(["rev-parse", "--show-toplevel"]);
+  const currentBranch = await gitOrThrow(["branch", "--show-current"]);
+  const remoteUrl = await gitOrThrow(["remote", "get-url", "origin"]);
 
   // Parse owner/repo from remote URL
   // Supports: git@github.com:owner/repo.git / https://github.com/owner/repo.git
@@ -57,12 +53,12 @@ export function getGitContext(): GitContext {
 
 // ── Pre-flight checks ──
 
-export function isInGitRepo(): boolean {
-  return git(["rev-parse", "--git-dir"]) !== "";
+export async function isInGitRepo(): Promise<boolean> {
+  return (await git(["rev-parse", "--git-dir"])) !== "";
 }
 
-export function hasOriginRemote(): boolean {
-  return git(["remote", "get-url", "origin"]) !== "";
+export async function hasOriginRemote(): Promise<boolean> {
+  return (await git(["remote", "get-url", "origin"])) !== "";
 }
 
 export async function branchExistsOnRemote(branch: string): Promise<boolean> {
@@ -95,8 +91,8 @@ export async function hasDiff(head: string, base: string): Promise<boolean> {
 
 // ── Remote branches ──
 
-export function getRemoteBranches(): string[] {
-  const output = git(["branch", "-r", "--format=%(refname:short)"]);
+export async function getRemoteBranches(): Promise<string[]> {
+  const output = await git(["branch", "-r", "--format=%(refname:short)"]);
   if (!output) return [];
   return output
     .split("\n")
@@ -125,9 +121,9 @@ export async function setGxMergeMetadata(
   await gitAsync(["config", `branch.${tempBranch}.gx-target`, targetBranch]);
 }
 
-export function getGxMergeMetadata(tempBranch: string): { sourceBranch: string; targetBranch: string } | null {
-  const sourceBranch = git(["config", "--get", `branch.${tempBranch}.gx-source`]);
-  const targetBranch = git(["config", "--get", `branch.${tempBranch}.gx-target`]);
+export async function getGxMergeMetadata(tempBranch: string): Promise<{ sourceBranch: string; targetBranch: string } | null> {
+  const sourceBranch = await git(["config", "--get", `branch.${tempBranch}.gx-source`]);
+  const targetBranch = await git(["config", "--get", `branch.${tempBranch}.gx-target`]);
   if (!sourceBranch || !targetBranch) return null;
   return { sourceBranch, targetBranch };
 }
@@ -142,29 +138,27 @@ export async function mergeBranch(source: string): Promise<{ hasConflicts: boole
     return { hasConflicts: false, conflictedFiles: [] };
   } catch (err) {
     // Merge conflict — extract conflicted files
-    const files = getConflictedFiles();
+    const files = await getConflictedFiles();
     if (files.length === 0) throw err;
     return { hasConflicts: true, conflictedFiles: files };
   }
 }
 
-export function branchExistsLocally(branch: string): boolean {
-  return git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) !== "";
+export async function branchExistsLocally(branch: string): Promise<boolean> {
+  return (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) !== "";
 }
 
 export async function checkoutOrCreateBranch(branch: string): Promise<void> {
-  if (branchExistsLocally(branch)) {
+  if (await branchExistsLocally(branch)) {
     await gitAsync(["checkout", branch]);
   } else {
     await gitAsync(["checkout", "-b", branch, `origin/${branch}`]);
   }
 }
 
-export function isAncestor(ancestor: string, descendant: string): boolean {
+export async function isAncestor(ancestor: string, descendant: string): Promise<boolean> {
   try {
-    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], {
-      stdio: "pipe",
-    });
+    await gitAsync(["merge-base", "--is-ancestor", ancestor, descendant]);
     return true;
   } catch {
     return false;
@@ -190,29 +184,29 @@ export async function deleteRemoteBranch(branch: string): Promise<void> {
 
 // ── Merge state detection (using git native state, no extra files) ──
 
-export function isMergeInProgress(): boolean {
+export async function isMergeInProgress(): Promise<boolean> {
   // Check .git/MERGE_HEAD existence
-  const mergeHead = gitOrThrow(["rev-parse", "--git-path", "MERGE_HEAD"]);
+  const mergeHead = await gitOrThrow(["rev-parse", "--git-path", "MERGE_HEAD"]);
   return existsSync(mergeHead);
 }
 
-export function getConflictedFiles(): string[] {
-  const output = git(["diff", "--name-only", "--diff-filter=U"]);
+export async function getConflictedFiles(): Promise<string[]> {
+  const output = await git(["diff", "--name-only", "--diff-filter=U"]);
   if (!output) return [];
   return output.split("\n").filter(Boolean);
 }
 
-export function allConflictsResolved(): boolean {
-  return getConflictedFiles().length === 0;
+export async function allConflictsResolved(): Promise<boolean> {
+  return (await getConflictedFiles()).length === 0;
 }
 
-export function isOnGxMergeBranch(): boolean {
-  const branch = git(["branch", "--show-current"]);
+export async function isOnGxMergeBranch(): Promise<boolean> {
+  const branch = await git(["branch", "--show-current"]);
   return branch.startsWith("merge/");
 }
 
-export function getMergeHead(): string {
-  const mergeHead = gitOrThrow(["rev-parse", "--git-path", "MERGE_HEAD"]);
+export async function getMergeHead(): Promise<string> {
+  const mergeHead = await gitOrThrow(["rev-parse", "--git-path", "MERGE_HEAD"]);
   return readFileSync(mergeHead, "utf-8").trim();
 }
 
@@ -224,33 +218,42 @@ export async function fetchAll(): Promise<void> {
 
 // ── Sync ──
 
-export function getLatestCommit(branch: string): string {
-  return git(["rev-parse", `origin/${branch}`]);
+export async function getLatestCommit(branch: string): Promise<string> {
+  return await git(["rev-parse", `origin/${branch}`]);
 }
 
-export function getCurrentCommit(): string {
-  return git(["rev-parse", "HEAD"]);
+export async function getCurrentCommit(): Promise<string> {
+  return await git(["rev-parse", "HEAD"]);
 }
 
-export function isBehindRemote(localBranch: string, remoteBranch: string): boolean {
-  const behind = git(["rev-list", "--count", `${localBranch}..origin/${remoteBranch}`]);
+export async function isBehindRemote(localBranch: string, remoteBranch: string): Promise<boolean> {
+  const behind = await git(["rev-list", "--count", `${localBranch}..origin/${remoteBranch}`]);
   if (behind === "") return false;
   return parseInt(behind, 10) > 0;
 }
 
-export function getBehindCommits(localBranch: string, remoteBranch: string): string[] {
-  const output = git(["log", "--oneline", `${localBranch}..origin/${remoteBranch}`]);
+export async function getBehindCommits(localBranch: string, remoteBranch: string): Promise<string[]> {
+  const output = await git(["log", "--oneline", `${localBranch}..origin/${remoteBranch}`]);
   if (!output) return [];
   return output.split("\n").filter(Boolean);
 }
 
 // ── Cleanup ──
 
-export function getMergedBranches(targets: string[]): BranchToClean[] {
+export async function getMergedBranches(targets: string[]): Promise<BranchToClean[]> {
   const branches: BranchToClean[] = [];
-  const localBranches = git(["branch", "--format=%(refname:short)"])
+  const localBranches = (await git(["branch", "--format=%(refname:short)"]))
     .split("\n")
     .filter(Boolean);
+
+  // 批量获取远程分支头：只做一次 ls-remote，避免对每个已合并分支发起同步网络请求。
+  const remoteHeads = new Set<string>();
+  const lsRemote = await git(["ls-remote", "--heads", "origin"]);
+  for (const line of lsRemote.split("\n")) {
+    const match = line.match(/\trefs\/heads\/(.+)$/);
+    if (match) remoteHeads.add(match[1]);
+  }
+
   const mergedByTarget = new Map<string, Set<string>>();
 
   // Get all remote branches that have been merged into any target
@@ -260,19 +263,18 @@ export function getMergedBranches(targets: string[]): BranchToClean[] {
 
     for (const target of targets) {
       if (!mergedByTarget.has(target)) {
-        const merged = git(["branch", "--merged", `origin/${target}`, "--format=%(refname:short)"])
+        const merged = (await git(["branch", "--merged", `origin/${target}`, "--format=%(refname:short)"]))
           .split("\n")
           .filter(Boolean);
         mergedByTarget.set(target, new Set(merged));
       }
 
       if (mergedByTarget.get(target)?.has(branch)) {
-        const onRemote = git(["ls-remote", "--heads", "origin", branch]) !== "";
         branches.push({
           name: branch,
           mergedInto: target,
           isLocal: true,
-          isRemote: onRemote,
+          isRemote: remoteHeads.has(branch),
           isGxTemp: branch.startsWith("merge/"),
         });
         break; // Only record once per branch
@@ -285,14 +287,14 @@ export function getMergedBranches(targets: string[]): BranchToClean[] {
 
 // ── Commit log ──
 
-export function getRecentCommits(branch: string, count = 5): string[] {
-  const output = git(["log", "--oneline", `-${count}`, branch]);
+export async function getRecentCommits(branch: string, count = 5): Promise<string[]> {
+  const output = await git(["log", "--oneline", `-${count}`, branch]);
   if (!output) return [];
   return output.split("\n").filter(Boolean);
 }
 
-export function getCommitLogBetween(head: string, base: string): string[] {
-  const output = git(["log", "--oneline", `origin/${base}..origin/${head}`]);
+export async function getCommitLogBetween(head: string, base: string): Promise<string[]> {
+  const output = await git(["log", "--oneline", `origin/${base}..origin/${head}`]);
   if (!output) return [];
   return output.split("\n").filter(Boolean);
 }
@@ -328,12 +330,12 @@ export async function getDiff(source: string, target: string): Promise<string> {
   }
 }
 
-export function isUserBranch(branch: string, targets: string[]): boolean {
-  const author = git(["config", "user.name"]);
+export async function isUserBranch(branch: string, targets: string[]): Promise<boolean> {
+  const author = await git(["config", "user.name"]);
   if (!author) return true; // can't determine, assume yes
   // Check if branch has commits by current user relative to any target
   for (const target of targets) {
-    const output = git(["log", `${target}..${branch}`, `--author=${author}`, "--oneline"]);
+    const output = await git(["log", `${target}..${branch}`, `--author=${author}`, "--oneline"]);
     if (output) return true;
   }
   return false;

@@ -1,9 +1,9 @@
 import chalk from "chalk";
 import { select, input, confirm } from "@inquirer/prompts";
 import {
-  analyzeStaged,
   runCommit,
   COMMIT_TYPES,
+  type StagedAnalysis,
   type CommitType,
 } from "@/lib/commit-analyzer.js";
 import { t } from "@/lib/i18n.js";
@@ -11,7 +11,7 @@ import * as out from "@/lib/output.js";
 import { buildCommitMessage, formatShort } from "./format.js";
 
 export async function runInteractiveCommit(
-  analysis: ReturnType<typeof analyzeStaged>,
+  analysis: StagedAnalysis,
   dryRun: boolean
 ): Promise<void> {
   out.blank();
@@ -74,7 +74,7 @@ export async function runInteractiveCommit(
   out.success(t("commit.committed", { msg: formatShort(type, scope, msg) }));
 }
 
-export function printAnalysis(analysis: ReturnType<typeof analyzeStaged>): void {
+export function printAnalysis(analysis: StagedAnalysis): void {
   out.blank();
   const parts: string[] = [];
   if (analysis.added > 0) parts.push(chalk.green(`+${analysis.added}`));

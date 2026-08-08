@@ -116,17 +116,17 @@ describe("analyzeStaged (git)", () => {
     return execSync(cmd, { cwd: repoDir, encoding: "utf-8", stdio: "pipe" }).trim();
   }
 
-  it("detects no staged changes", () => {
+  it("detects no staged changes", async () => {
     const origCwd = process.cwd();
     process.chdir(repoDir);
     try {
-      expect(hasStagedChanges()).toBe(false);
+      expect(await hasStagedChanges()).toBe(false);
     } finally {
       process.chdir(origCwd);
     }
   });
 
-  it("analyzes staged new file", () => {
+  it("analyzes staged new file", async () => {
     mkdirSync(join(repoDir, "src"), { recursive: true });
     writeFileSync(join(repoDir, "src/index.ts"), "export {}");
     run("git add src/index.ts");
@@ -135,7 +135,7 @@ describe("analyzeStaged (git)", () => {
     const origCwd = process.cwd();
     process.chdir(repoDir);
     try {
-      const analysis = analyzeStaged();
+      const analysis = await analyzeStaged();
       expect(analysis.files).toEqual(["src/index.ts"]);
       expect(analysis.suggestedType).toBe("feat");
       expect(analysis.suggestedScope).toBe("src");
@@ -144,7 +144,7 @@ describe("analyzeStaged (git)", () => {
     }
   });
 
-  it("detects branch hint", () => {
+  it("detects branch hint", async () => {
     run("git checkout -b feat/new-feature");
     writeFileSync(join(repoDir, "foo.ts"), "");
     run("git add foo.ts");
@@ -152,7 +152,7 @@ describe("analyzeStaged (git)", () => {
     const origCwd = process.cwd();
     process.chdir(repoDir);
     try {
-      const analysis = analyzeStaged();
+      const analysis = await analyzeStaged();
       expect(analysis.suggestedType).toBe("feat");
       expect(analysis.branchHint).toBe("feat");
     } finally {
@@ -160,14 +160,14 @@ describe("analyzeStaged (git)", () => {
     }
   });
 
-  it("getStagedDiff returns diff content", () => {
+  it("getStagedDiff returns diff content", async () => {
     writeFileSync(join(repoDir, "bar.ts"), "const x = 1;");
     run("git add bar.ts");
 
     const origCwd = process.cwd();
     process.chdir(repoDir);
     try {
-      const diff = getStagedDiff();
+      const diff = await getStagedDiff();
       expect(diff).toContain("bar.ts");
       expect(diff).toContain("const x = 1;");
     } finally {

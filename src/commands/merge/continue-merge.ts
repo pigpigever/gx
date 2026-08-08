@@ -15,30 +15,30 @@ import { parseLegacyTempBranch } from "./temp-branch.js";
 import { finalizeMergeToTarget } from "./finalize-merge.js";
 
 export async function continueMerge(): Promise<void> {
-  if (!isOnGxMergeBranch()) {
+  if (!(await isOnGxMergeBranch())) {
     throw new Error(t("merge.notOnMergeBranch"));
   }
 
-  if (isMergeInProgress() && !allConflictsResolved()) {
-    const files = getConflictedFiles();
+  if ((await isMergeInProgress()) && !(await allConflictsResolved())) {
+    const files = await getConflictedFiles();
     throw new Error(
       t("merge.conflictsUnresolved", { count: files.length, files: files.join("\n  ") })
     );
   }
 
-  const ctx = getGitContext();
+  const ctx = await getGitContext();
   const tempBranch = ctx.currentBranch;
 
   out.blank();
   console.log(chalk.bold(t("merge.continuing")));
 
-  if (isMergeInProgress()) {
+  if (await isMergeInProgress()) {
     const s = startSpinner(t("merge.committingResolution"));
     await commitMerge();
     succeed(s, t("merge.committedResolution"));
   }
 
-  const metadata = getGxMergeMetadata(tempBranch) ?? parseLegacyTempBranch(tempBranch);
+  const metadata = (await getGxMergeMetadata(tempBranch)) ?? parseLegacyTempBranch(tempBranch);
   const { sourceBranch, targetBranch } = metadata;
 
   await finalizeMergeToTarget(tempBranch, sourceBranch, targetBranch);

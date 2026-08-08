@@ -82,7 +82,7 @@ export function translatePrError(err: string, head: string, base: string): strin
 }
 
 export async function runPr(opts: PrOptions): Promise<void> {
-  const ctx = getGitContext();
+  const ctx = await getGitContext();
   let sourceBranch = opts.branch || ctx.currentBranch;
 
   // If no explicit --branch and current is a target, let user pick a source
@@ -92,7 +92,7 @@ export async function runPr(opts: PrOptions): Promise<void> {
   if (!opts.branch && configuredTargets.includes(sourceBranch)) {
     out.blank();
     console.log(chalk.dim(t("pr.onTargetBranch", { branch: sourceBranch })));
-    const remoteBranches = getRemoteBranches()
+    const remoteBranches = (await getRemoteBranches())
       .filter((b) => !configuredTargets.includes(b) && b !== "HEAD");
     if (remoteBranches.length === 0) {
       throw new Error(t("pr.noSourceBranches"));
@@ -152,7 +152,7 @@ export async function runPr(opts: PrOptions): Promise<void> {
     out.info(t("pr.usingCliTargets", { targets: targets.join(", ") }));
   } else if (configuredTargets.length === 0) {
     out.warning(t("pr.noTargets"));
-    const remoteBranches = getRemoteBranches().filter((b) => b !== sourceBranch);
+    const remoteBranches = (await getRemoteBranches()).filter((b) => b !== sourceBranch);
 
     if (remoteBranches.length === 0) {
       throw new Error(t("pr.noRemoteBranches"));

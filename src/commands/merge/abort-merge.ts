@@ -23,7 +23,7 @@ async function abortGitMerge(): Promise<void> {
 }
 
 export async function abortMerge(): Promise<void> {
-  if (!isOnGxMergeBranch()) {
+  if (!(await isOnGxMergeBranch())) {
     throw new Error(t("merge.nothingToAbort"));
   }
 
@@ -33,16 +33,16 @@ export async function abortMerge(): Promise<void> {
     return;
   }
 
-  const ctx = getGitContext();
+  const ctx = await getGitContext();
   const tempBranch = ctx.currentBranch;
 
   // Abort git merge if in progress
-  if (isMergeInProgress()) {
+  if (await isMergeInProgress()) {
     await abortGitMerge();
   }
 
   // Switch back to source branch
-  const metadata = getGxMergeMetadata(tempBranch) ?? parseLegacyTempBranch(tempBranch);
+  const metadata = (await getGxMergeMetadata(tempBranch)) ?? parseLegacyTempBranch(tempBranch);
   const sourceBranch = metadata.sourceBranch === "unknown" ? "main" : metadata.sourceBranch;
 
   try {

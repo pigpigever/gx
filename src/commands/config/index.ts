@@ -52,7 +52,7 @@ export function configCommand(): Command {
     .description(t("config.addDesc"))
     .argument("<branch>", "Target branch name")
     .action(commandAction(async (branch: string) => {
-      const ctx = getGitContext();
+      const ctx = await getGitContext();
       addTarget(ctx.owner, ctx.repo, branch);
       out.success(t("config.added", { branch, repo: `${ctx.owner}/${ctx.repo}` }));
     }));
@@ -62,7 +62,7 @@ export function configCommand(): Command {
     .description(t("config.removeDesc"))
     .argument("<branch>", "Target branch name")
     .action(commandAction(async (branch: string) => {
-      const ctx = getGitContext();
+      const ctx = await getGitContext();
       removeTarget(ctx.owner, ctx.repo, branch);
       out.success(t("config.removed", { branch, repo: `${ctx.owner}/${ctx.repo}` }));
     }));
@@ -71,7 +71,7 @@ export function configCommand(): Command {
     .command("list")
     .description(t("config.listDesc"))
     .action(commandAction(async () => {
-      const ctx = getGitContext();
+      const ctx = await getGitContext();
       const targets = getRepoTargets(ctx.owner, ctx.repo);
 
       out.printContext(ctx.owner, ctx.repo, ctx.currentBranch);
@@ -94,8 +94,8 @@ export function configCommand(): Command {
     .command("init")
     .description(t("config.initDesc"))
     .action(commandAction(async () => {
-      const ctx = getGitContext();
-      const remoteBranches = getRemoteBranches();
+      const ctx = await getGitContext();
+      const remoteBranches = await getRemoteBranches();
 
       out.printContext(ctx.owner, ctx.repo, ctx.currentBranch);
       out.blank();

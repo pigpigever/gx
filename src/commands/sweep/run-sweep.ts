@@ -8,7 +8,7 @@ import { getPRsForBranch, type BranchPRInfo } from "@/lib/github.js";
 import { t } from "@/lib/i18n.js";
 import * as out from "@/lib/output.js";
 import { prStateIcon } from "@/commands/shared/pr-icons.js";
-import { getTempBranches } from "./utils.js";
+import { getTempBranches, type TempBranch } from "./utils.js";
 
 interface SweepOptions {
   dryRun?: boolean;
@@ -17,14 +17,14 @@ interface SweepOptions {
 }
 
 export async function runSweep(opts: SweepOptions): Promise<void> {
-  const ctx = getGitContext();
+  const ctx = await getGitContext();
 
   out.blank();
   console.log(chalk.bold(t("sweep.title")));
   out.blank();
 
   const spinner = startSpinner(t("sweep.scanning"));
-  const branches = getTempBranches();
+  const branches = await getTempBranches();
 
   if (branches.length === 0) {
     succeed(spinner, t("sweep.noneFound"));
@@ -36,7 +36,10 @@ export async function runSweep(opts: SweepOptions): Promise<void> {
   if (opts.mine || (!opts.yes && await confirmAction(t("sweep.filterMinePrompt"), false))) {
     const targets = getRepoTargets(ctx.owner, ctx.repo);
     if (targets.length === 0) targets.push("main");
-    const filtered = branches.filter((b) => isUserBranch(b.name, targets));
+    const filtered: TempBranch[] = [];
+    for (const b of branches) {
+      if (await isUserBranch(b.name, targets)) filtered.push(b);
+    }
     out.info(t("sweep.mineFilter", { total: branches.length, mine: filtered.length }));
     if (filtered.length === 0) return;
     branches.length = 0;

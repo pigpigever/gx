@@ -32,7 +32,7 @@ export function commitCommand(): Command {
 async function runCommitCmd(opts: CommitOptions): Promise<void> {
   // ── Shortcut: direct message ──
   if (opts.message) {
-    if (!hasStagedChanges()) {
+    if (!(await hasStagedChanges())) {
       throw new Error(t("commit.noStaged"));
     }
     const msg = opts.message;
@@ -46,11 +46,11 @@ async function runCommitCmd(opts: CommitOptions): Promise<void> {
   }
 
   // ── Pre-flight ──
-  if (!hasStagedChanges()) {
+  if (!(await hasStagedChanges())) {
     throw new Error(t("commit.noStaged"));
   }
 
-  const analysis = analyzeStaged();
+  const analysis = await analyzeStaged();
   printAnalysis(analysis);
 
   // ── Route ──
