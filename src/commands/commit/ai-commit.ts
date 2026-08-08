@@ -1,9 +1,9 @@
 import chalk from "chalk";
 import { confirm } from "@inquirer/prompts";
 import {
-  analyzeStaged,
   getStagedDiff,
   runCommit,
+  type StagedAnalysis,
 } from "@/lib/commit-analyzer.js";
 import { getAiConfig, callAiApi } from "@/lib/ai.js";
 import { startSpinner, succeed, fail } from "@/lib/spinner.js";
@@ -16,7 +16,7 @@ function errorMessage(err: unknown): string {
 }
 
 export async function runAiCommit(
-  analysis: ReturnType<typeof analyzeStaged>,
+  analysis: StagedAnalysis,
   dryRun: boolean
 ): Promise<void> {
   const aiConfig = getAiConfig();
@@ -25,7 +25,7 @@ export async function runAiCommit(
     throw new Error(t("commit.aiNoKey"));
   }
 
-  const diff = getStagedDiff();
+  const diff = await getStagedDiff();
   if (diff.length > 8000) {
     out.warning(t("commit.aiDiffTruncated"));
   }

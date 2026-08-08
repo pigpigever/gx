@@ -1,6 +1,7 @@
 import { checkbox } from "@inquirer/prompts";
 import chalk from "chalk";
 import { getGitContext, getMergedBranches, deleteLocalBranch, deleteRemoteBranch, isUserBranch } from "@/lib/git.js";
+import type { BranchToClean } from "@/types.js";
 import { getRepoTargets } from "@/lib/config-store.js";
 import { startSpinner, succeed, fail } from "@/lib/spinner.js";
 import { confirmAction } from "@/lib/interactor.js";
@@ -16,7 +17,7 @@ interface CleanupOptions {
 }
 
 export async function runCleanup(opts: CleanupOptions): Promise<void> {
-  const ctx = getGitContext();
+  const ctx = await getGitContext();
   let targets = getRepoTargets(ctx.owner, ctx.repo);
   if (targets.length === 0) targets = ["main", "master", "develop"];
 
@@ -24,7 +25,7 @@ export async function runCleanup(opts: CleanupOptions): Promise<void> {
   out.blank();
 
   const spinner = startSpinner(t("cleanup.scanning", { targets: targets.join(", ") }));
-  const branches = getMergedBranches(targets);
+  const branches = await getMergedBranches(targets);
 
   if (branches.length === 0) {
     succeed(spinner, t("cleanup.noMerged"));
@@ -34,7 +35,10 @@ export async function runCleanup(opts: CleanupOptions): Promise<void> {
 
   // ── Filter: only user's branches ──
   if (opts.mine || (!opts.yes && await confirmAction(t("cleanup.filterMinePrompt"), false))) {
-    const filtered = branches.filter((b) => isUserBranch(b.name, targets));
+    const filtered: BranchToClean[] = [];
+    for (const b of branches) {
+      if (await isUserBranch(b.name, targets)) filtered.push(b);
+    }
     out.info(t("cleanup.mineFilter", { total: branches.length, mine: filtered.length }));
     if (filtered.length === 0) return;
     branches.length = 0;

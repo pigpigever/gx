@@ -29,7 +29,7 @@ async function rebaseAsync(branch: string): Promise<void> {
 }
 
 export async function runSync(opts: SyncOptions): Promise<void> {
-  const ctx = getGitContext();
+  const ctx = await getGitContext();
   const sourceBranch = ctx.currentBranch;
   const fromBranch = opts.from || getDefaultMergeTarget(ctx.owner, ctx.repo) || "develop";
 
@@ -41,12 +41,12 @@ export async function runSync(opts: SyncOptions): Promise<void> {
   await fetchBranch(fromBranch);
   succeed(spinner, t("sync.fetched", { branch: fromBranch }));
 
-  if (!isBehindRemote(sourceBranch, fromBranch)) {
+  if (!(await isBehindRemote(sourceBranch, fromBranch))) {
     out.success(t("sync.alreadyUpToDate", { branch: fromBranch }));
     return;
   }
 
-  const commits = getBehindCommits(sourceBranch, fromBranch);
+  const commits = await getBehindCommits(sourceBranch, fromBranch);
   out.blank();
   console.log(chalk.yellow(t("sync.newCommits", { branch: fromBranch, count: commits.length })));
   for (const c of commits) console.log(`  ${chalk.dim(c)}`);

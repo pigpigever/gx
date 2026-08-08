@@ -22,11 +22,11 @@ interface MergeOptions {
 
 export async function runMerge(opts: MergeOptions): Promise<void> {
   // ── Pre-flight ──
-  if (isMergeInProgress()) {
+  if (await isMergeInProgress()) {
     throw new Error(t("merge.inProgress"));
   }
 
-  const ctx = getGitContext();
+  const ctx = await getGitContext();
   const sourceBranch = opts.source || ctx.currentBranch;
   const targetBranch =
     opts.into || getDefaultMergeTarget(ctx.owner, ctx.repo) || "develop";
